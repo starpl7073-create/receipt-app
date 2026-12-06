@@ -49,6 +49,51 @@ const OCR = (() => {
     return new ort.Tensor('float32', f, [1, 3, h, w]);
   }
 
+  // 확률 맵 -> 글자 덩어리 상자 (검출 해상도 좌표). 줄 간격이 좁아 여러 줄이 붙은 덩어리는 가로로 잘라 줄마다 나눈다
+  function postprocess(prob, rw, rh, th = 0.3) {
+    const n = rw * rh, lab = new Int32Array(n), stack = new Int32Array(n), comps = [];
+    for (let i = 0; i < n; i++) {
+      if (lab[i] || prob[i] < th) continue;
+      const id = comps.length + 1;
+      let sp = 0, cnt = 0, sum = 0, x0 = rw, y0 = rh, x1 = 0, y1 = 0;
+      stack[sp++] = i; lab[i] = id;
+      while (sp) {
+        const p = stack[--sp], px = p % rw, py = (p / rw) | 0;
+        cnt++; sum += prob[p];
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+        if (px > 0 && !lab[p - 1] && prob[p - 1] >= th) { lab[p - 1] = id; stack[sp++] = p - 1; }
+        if (px < rw - 1 && !lab[p + 1] && prob[p + 1] >= th) { lab[p + 1] = id; stack[sp++] = p + 1; }
+        if (py > 0 && !lab[p - rw] && prob[p - rw] >= th) { lab[p - rw] = id; stack[sp++] = p - rw; }
+        if (py < rh - 1 && !lab[p + rw] && prob[p + rw] >= th) { lab[p + rw] = id; stack[sp++] = p + rw; }
+      }
+      comps.push({ id, cnt, sum, x0, y0, x1, y1 });
+    }
+    const good = comps.filter(c => c.x1 - c.x0 >= 2 && c.y1 - c.y0 >= 2 && c.sum / c.cnt >= 0.6);
+    const hs = good.map(c => c.y1 - c.y0 + 1).sort((a, b) => a - b), mh = hs.length ? hs[hs.length >> 1] : 10;
+    const out = [];
+    for (const c of good) {
+      const h = c.y1 - c.y0 + 1;
+      if (h <= mh * 1.7 || h < 10) { out.push(c); continue; }
+      // 여러 줄이 붙은 덩어리: 행마다 픽셀 수를 세서 골짜기에서 자른다
+      const rows = [];
+      for (let y = c.y0; y <= c.y1; y++) { let k = 0; for (let x = c.x0; x <= c.x1; x++) if (lab[y * rw + x] === c.id) k++; rows.push(k); }
+      const mx = Math.max(...rows), cut = Math.max(1, mx * 0.12);
+      let s = -1;
+      const flush = (a, b) => {
+        if (b - a + 1 < 3) return;
+        let x0 = rw, x1 = 0, cnt = 0, sum = 0;
+        for (let y = a; y <= b; y++) for (let x = c.x0; x <= c.x1; x++) { const q = y * rw + x; if (lab[q] === c.id) { cnt++; sum += prob[q]; if (x < x0) x0 = x; if (x > x1) x1 = x; } }
+        if (cnt && x1 - x0 >= 2) out.push({ x0, x1, y0: a, y1: b, cnt, sum });
+      };
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i] > cut) { if (s < 0) s = i; }
+        else if (s >= 0) { flush(c.y0 + s, c.y0 + i - 1); s = -1; }
+      }
+      if (s >= 0) flush(c.y0 + s, c.y1);
+    }
+    return out;
+  }
+
   // 글자 영역 검출 -> 원본 좌표의 상자들
   async function detect(src) {
     const W = src.width, H = src.height, s = Math.min(1, 960 / Math.max(W, H));
@@ -56,30 +101,11 @@ const OCR = (() => {
     const c = new OffscreenCanvas(rw, rh), x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(src, 0, 0, rw, rh);
     const out = await det.run({ [det.inputNames[0]]: toTensor(x, rw, rh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]) });
-    const prob = out[det.outputNames[0]].data, n = rw * rh, lab = new Int32Array(n), boxes = [];
-    const stack = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
-      if (lab[i] || prob[i] < 0.3) continue;
-      let sp = 0, cnt = 0, sum = 0, x0 = rw, y0 = rh, x1 = 0, y1 = 0;
-      stack[sp++] = i; lab[i] = 1;
-      while (sp) {
-        const p = stack[--sp], px = p % rw, py = (p / rw) | 0;
-        cnt++; sum += prob[p];
-        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
-        const nb = [p - 1, p + 1, p - rw, p + rw];
-        for (let k = 0; k < 4; k++) {
-          const q = nb[k];
-          if (q < 0 || q >= n || lab[q] || prob[q] < 0.3) continue;
-          if ((k === 0 && px === 0) || (k === 1 && px === rw - 1)) continue;
-          lab[q] = 1; stack[sp++] = q;
-        }
-      }
-      const w = x1 - x0 + 1, h = y1 - y0 + 1;
-      if (w < 3 || h < 3 || sum / cnt < 0.6) continue;
-      const d = (w * h * 1.5) / (2 * (w + h));      // unclip
-      const sx = W / rw, sy = H / rh;
-      boxes.push({ x0: Math.max(0, (x0 - d) * sx), y0: Math.max(0, (y0 - d) * sy), x1: Math.min(W, (x1 + 1 + d) * sx), y1: Math.min(H, (y1 + 1 + d) * sy) });
-    }
+    const prob = out[det.outputNames[0]].data, sx = W / rw, sy = H / rh;
+    return postprocess(prob, rw, rh).map(b => {
+      const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1, d = (w * h * 1.5) / (2 * (w + h));   // unclip
+      return { x0: Math.max(0, (b.x0 - d) * sx), y0: Math.max(0, (b.y0 - d) * sy), x1: Math.min(W, (b.x1 + 1 + d) * sx), y1: Math.min(H, (b.y1 + 1 + d) * sy) };
+    });
     return boxes;
   }
 
@@ -114,5 +140,5 @@ const OCR = (() => {
     return outs;
   }
 
-  return { init, read };
+  return { init, read, postprocess };
 })();
