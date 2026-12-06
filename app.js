@@ -93,7 +93,9 @@ async function qPut(x) { const d = await idb(); return new Promise(ok => { const
 async function qDel(id) { const d = await idb(); return new Promise(ok => { const t = d.transaction('q', 'readwrite'); t.objectStore('q').delete(id); t.oncomplete = ok; t.onerror = ok; }); }
 let flushing = false;
 async function flush() {
-  if (flushing) return; flushing = true;
+  if (flushing) return;
+  if (!(await accessToken())) { showQueue(); return; }   // 로그인 전이면 자동 업로드 안 함 (공유 버튼 사용)
+  flushing = true;
   try {
     for (const x of await qAll()) {
       try {
@@ -107,20 +109,54 @@ async function flush() {
 }
 async function showQueue() { const n = (await qAll()).length; $('qinfo').textContent = n ? `업로드 대기 ${n}장` : ''; }
 
+// ===== B: 아이폰 공유 버튼으로 원드라이브에 보내기 (등록 없이) =====
+function shareFiles(x) {
+  const jpg = new File([x.blob], x.id + '.jpg', { type: 'image/jpeg' });
+  const js = new File([JSON.stringify(x.json)], x.id + '.json', { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [jpg, js] })) return [jpg, js];
+  if (navigator.canShare && navigator.canShare({ files: [jpg] })) return [jpg];
+  return null;
+}
+async function shareItem(x) {   // 반드시 버튼 클릭 직후 호출 (아이폰은 클릭 안에서만 공유 허용)
+  const files = shareFiles(x);
+  if (!files) {   // 공유 기능이 없는 브라우저: 사진 저장으로 대신
+    const a = document.createElement('a'); a.href = URL.createObjectURL(x.blob); a.download = x.id + '.jpg'; a.click();
+    return;
+  }
+  try {
+    await navigator.share({ files, title: '영수증' });
+    await qDel(x.id); markUploaded(x.id, true, '', '보냄'); showQueue();
+  } catch (e) { if (e.name !== 'AbortError') setSt('보내기 실패: ' + e.message); }
+}
+let lastItem = null;
+const ready = {};   // 기록 목록에서 '보내기' 누를 때 미리 불러 둔 항목
+
 // ===== 기록 =====
 function hist() { return ls.get('hist', []); }
 function addHist(h) { const a = hist(); a.unshift(h); ls.set('hist', a.slice(0, 100)); drawHist(); }
-function markUploaded(id, ok, err) {
+function markUploaded(id, ok, err, label) {
   const a = hist(); const h = a.find(x => x.id === id);
-  if (h) { h.up = ok ? '업로드됨' : '대기 중'; h.err = err || ''; ls.set('hist', a); drawHist(); }
-  const n = $('upNote'); if (n && a[0] && a[0].id === id) n.textContent = ok ? '✓ 원드라이브 수신함에 올렸어요. PC가 켜지면 저장·학습돼요.' : `업로드 대기 중 (${err || '연결 확인'}) · 자동으로 다시 시도해요`;
+  if (h) { h.up = ok ? (label || '업로드됨') : '대기 중'; h.err = err || ''; ls.set('hist', a); drawHist(); }
+  const n = $('upNote');
+  if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === '보냄' ? '✓ 공유로 보냈어요. 원드라이브 → 영수증_수신함을 골랐다면 PC가 켜질 때 저장돼요.' : '✓ 원드라이브 수신함에 올렸어요. PC가 켜지면 저장·학습돼요.')
+    : `자동 업로드 대기 중 (${err || '연결 확인'}) · 아래 버튼으로 바로 보낼 수도 있어요`;
 }
 function drawHist() {
   const a = hist();
   $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || '가맹점?')}</span><span class="t">${h.total == null ? '–' : esc(RP.fmt(h.total)) + '원'}</span>
-    <span class="m">${esc(h.date || '날짜?')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span></div>`).join('')
+    <span class="m">${esc(h.date || '날짜?')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
+    ${h.up === '대기 중' ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? '지금 보내기' : '원드라이브로 보내기'}</button>` : ''}</div>`).join('')
     : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
 }
+
+$('hist').addEventListener('click', async e => {
+  const b = e.target.closest('.send'); if (!b) return;
+  const id = b.dataset.id;
+  if (ready[id]) { const x = ready[id]; delete ready[id]; return shareItem(x); }
+  const x = (await qAll()).find(q => q.id === id);   // 첫 번째 탭: 불러오기, 두 번째 탭: 공유 (아이폰 제약)
+  if (!x) { b.textContent = '이미 보냈어요'; return; }
+  ready[id] = x; b.textContent = '지금 보내기';
+});
 
 // ===== 인식 =====
 async function loadBitmap(file) {
@@ -173,6 +209,7 @@ async function processFile(file) {
   const blob = await up.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
   await qPut({ id, blob, json });
+  lastItem = { id, blob, json };
   addHist({ id, store: r.store, date: r.date, total: r.total, status, up: '대기 중' });
   drawResult(r, checks, status, ocrText, json.ms);
   setSt(`완료 · ${(json.ms / 1000).toFixed(1)}초`, 1);
@@ -188,10 +225,13 @@ function drawResult(r, checks, status, ocrText, ms) {
     ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
     <div class="total"><span>합계</span><b>${esc(RP.fmt(r.total))}원</b></div>
     <ul class="checks">${checks.map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul>
-    <div class="up" id="upNote">원드라이브 수신함으로 올리는 중…</div>
+    <button type="button" class="sharebtn" id="btnShare">원드라이브로 보내기</button>
+    <div class="up" id="upNote">${ls.get('tok', null) ? '원드라이브 수신함으로 자동으로 올리는 중…' : '위 버튼 → 원드라이브 → 영수증_수신함을 고르면 보내져요'}</div>
     <details class="raw"><summary>읽은 글자 원문 보기</summary><pre>${esc(ocrText)}</pre></details>
   </div>`;
 }
+
+$('result').addEventListener('click', e => { if (e.target.id === 'btnShare' && lastItem) shareItem(lastItem); });
 
 async function runFiles(files) {
   $('cam').disabled = $('lib').disabled = true;
@@ -214,7 +254,7 @@ $('btnSave').addEventListener('click', async () => {
 });
 async function refreshWho() {
   const tok = await accessToken();
-  if (!tok) { $('who').textContent = '로그인 필요'; return; }
+  if (!tok) { $('who').textContent = '자동 업로드 꺼짐'; return; }
   try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? ' · 수신함 연결됨' : ' · 수신함 미설정'); }
   catch (e) { $('who').textContent = '로그인 필요'; }
 }
@@ -227,7 +267,7 @@ window.addEventListener('online', flush);
   if (await accessToken()) {
     if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
     syncDict(); flush();
-  } else if (!ls.get('shareUrl', '')) { $('setup').showModal(); }
+  }
   OCR.init(m => setSt(m)).then(() => setSt('준비됐어요. 영수증을 찍어 주세요.', 0)).catch(e => setSt('모델 준비 실패: ' + e.message));
 })();
 }
