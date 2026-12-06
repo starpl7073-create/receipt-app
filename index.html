@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="영수증">
+<meta name="theme-color" content="#00463c">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>영수증</title>
+<style>
+/* VOICE: 매일 쓰는 도구, 군더더기 없이
+   IDEA: 감열지 영수증 한 장이 찍히자마자 정리되어 나오는 계산대
+   PICTURE: 큰 촬영 버튼, 그 아래 정리된 영수증 결과지
+   COLOUR and TYPE: 딥그린 #00463c, 흰 바탕, 라임화이트 #e6f5c8 통과, 코랄 #ff6f59 확인필요 / Pretendard 계열 시스템 글꼴
+   LAYOUT: 한 열, 폰 우선 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1513);--card:light-dark(#fff,#16211d);--ink:light-dark(#13201b,#e8efeb);--mute:light-dark(#5d6c66,#9cb0a7);--line:light-dark(#dde5e1,#25332e);--g:#00463c;--lime:light-dark(#e6f5c8,#1f3324);--coral:#ff6f59;--amber:light-dark(#fff4dc,#33290f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #7fc8a9;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header h1{font-size:22px;margin:0;letter-spacing:-.02em}
+header .who{font-size:13px;color:#cfe6dc;text-align:right}
+header button{min-height:36px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
+main{max-width:560px;margin:0 auto;padding:16px}
+.shoot{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.shoot label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border-radius:16px;font-weight:700;font-size:18px;cursor:pointer;background:var(--g);color:#fff}
+.shoot label.alt{background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:15px;font-weight:600}
+.shoot input{display:none}
+.status{margin:12px 2px 0;font-size:14px;color:var(--mute);min-height:1.5em}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:#2f8f6f;transition:width .2s}
+</style>
+<header>
+  <h1>영수증</h1>
+  <div class="who"><span id="who">로그인 전</span><br><button id="btnSetup" type="button">설정</button></div>
+</header>
+<main>
+  <div class="shoot">
+    <label>📷 영수증 찍기<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <label class="alt">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
+  </div>
+  <p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p>
+  <div class="bar"><i id="pg"></i></div>
+
+<style>
+.slip{background:var(--card);border-radius:6px 6px 0 0;margin-top:18px;padding:18px 18px 22px;position:relative;box-shadow:0 8px 24px light-dark(#00463c14,#0006)}
+.slip::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:8px;background:radial-gradient(circle at 6px 0,transparent 6px,var(--card) 6.5px) 0 0/12px 8px repeat-x}
+.badge{display:inline-block;font-size:13px;font-weight:700;border-radius:999px;padding:3px 10px}
+.badge.ok{background:var(--lime);color:light-dark(#2c6b1e,#a8dd8f)}.badge.bad{background:light-dark(#ffe5e0,#3a1d18);color:var(--coral)}
+.slip h2{font-size:22px;margin:8px 0 2px;letter-spacing:-.02em}
+.meta{color:var(--mute);font-size:14px}
+.items{width:100%;border-collapse:collapse;margin:14px 0 6px;font-size:15px}
+.items td{padding:6px 0;border-top:1px dashed var(--line)}
+.items td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.items td.q{color:var(--mute);font-size:13px;text-align:right;white-space:nowrap;padding:0 10px}
+.total{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--ink);padding-top:10px;margin-top:6px}
+.total b{font-size:26px;font-variant-numeric:tabular-nums}
+.checks{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:5px;font-size:14px}
+.checks li{padding:7px 10px;border-radius:8px}
+.checks .ok{background:var(--lime)}.checks .warn{background:var(--amber)}.checks .bad{background:light-dark(#ffe5e0,#3a1d18)}
+.up{margin-top:12px;font-size:13px;color:var(--mute)}
+details.raw{margin-top:10px;font-size:13px;color:var(--mute)}
+details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
+.empty{color:var(--mute)}
+</style>
+  <section id="result"></section>
+
+<style>
+.hist h3{font-size:16px;margin:28px 2px 8px;display:flex;justify-content:space-between;align-items:baseline}
+.hist h3 small{font-weight:400;color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.row .s{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .t{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .m{font-size:13px;color:var(--mute);grid-column:1/-1}
+</style>
+  <section class="hist"><h3>최근 영수증 <small id="qinfo"></small></h3><div id="hist"><p class="empty">아직 찍은 영수증이 없어요.</p></div></section>
+
+<style>
+dialog{border:0;border-radius:16px;padding:20px;max-width:520px;width:calc(100% - 24px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+dialog h2{margin:0 0 6px;font-size:20px}
+dialog p{color:var(--mute);font-size:14px;margin:6px 0 12px}
+dialog label{display:block;font-size:14px;margin:12px 0 4px}
+dialog input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+dialog .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700}
+.msg{font-size:14px;margin-top:10px;min-height:1.4em}
+</style>
+  <dialog id="setup">
+    <h2>설정</h2>
+    <p>원드라이브 수신함에 자동으로 올리려면 한 번만 설정하면 돼요. 이 정보는 이 폰에만 저장돼요.</p>
+    <label for="shareUrl">수신함 공유 링크</label>
+    <input id="shareUrl" placeholder="https://1drv.ms/f/…">
+    <div class="acts">
+      <button class="pri" id="btnLogin" type="button">마이크로소프트 로그인</button>
+      <button id="btnSave" type="button">링크 저장·확인</button>
+      <button id="btnClose" type="button">닫기</button>
+    </div>
+    <div class="msg" id="setupMsg"></div>
+  </dialog>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script src="parser.js"></script>
+<script src="ocr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

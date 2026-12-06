@@ -1,0 +1,281 @@
+// 영수증 정리·검증·가게 이름 찾기 (PC 프로그램 receipt_ocr.py 와 같은 규칙)
+const RP = (() => {
+  const strip = s => s.replace(/\s+/g, '');
+  const hasLetters = s => /[가-힣A-Za-z]{2,}/.test(s.replace(/\s/g, ''));
+
+  // ---------- 상자 -> 줄
+  function groupRows(boxes) {
+    if (!boxes.length) return [];
+    const hs = boxes.map(b => b.y1 - b.y0).sort((a, b) => a - b);
+    const mh = Math.max(4, hs[hs.length >> 1]);
+    const rows = [];
+    for (const b of [...boxes].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1))) {
+      const cy = (b.y0 + b.y1) / 2;
+      const r = rows.find(r => Math.abs(r.cy - cy) < mh * 0.6);
+      if (r) { r.items.push(b); r.cy = r.items.reduce((s, q) => s + (q.y0 + q.y1) / 2, 0) / r.items.length; }
+      else rows.push({ cy, items: [b] });
+    }
+    return rows.sort((a, b) => a.cy - b.cy).map(r => {
+      const its = r.items.sort((a, b) => a.x0 - b.x0);
+      return { text: its.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...its.map(b => b.conf)) };
+    }).filter(l => l.text);
+  }
+
+  // ---------- 교정 사전
+  function applyCorrections(text, corr) {
+    for (const w of Object.keys(corr || {}).sort((a, b) => b.length - a.length))
+      if (w.length >= 2) text = text.split(w).join(corr[w]);
+    return text;
+  }
+
+  // ---------- 숫자
+  function fixNumbers(line) {
+    let s = line.replace(/[0-9OoIl|][0-9OoIl|,.]*[0-9OoIl|]/g, t => {
+      const d = [...t].filter(c => c >= '0' && c <= '9').length;
+      return d >= Math.max(1, t.length >> 1) ? t.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1') : t;
+    });
+    s = s.replace(/(\d{1,3})\s*[.,]\s+(\d{3})(?!\d)/g, '$1,$2');
+    s = s.replace(/(\d{1,3})\s+[.,]\s*(\d{3})(?!\d)/g, '$1,$2');
+    s = s.replace(/(?<![\d.])(\d{1,3})\.(\d{3})\.(\d{3})(?![\d.])/g, '$1,$2,$3');
+    s = s.replace(/(?<![\d.])(\d{1,3})\.(\d{3})(?![\d.])/g, '$1,$2');
+    return s;
+  }
+  function numbers(line) {
+    const out = [], re = /-?\d{1,3}(?:,\d{3})+(?!\d)|-?\d+/g; let m;
+    while ((m = re.exec(line))) {
+      const raw = m[0], digits = raw.replace(/[-,]/g, '');
+      out.push({ raw, value: parseInt(raw.replace(/,/g, ''), 10), index: m.index, len: digits.length, comma: raw.includes(',') });
+    }
+    return out;
+  }
+  const priceTok = n => n.len <= 9 && !(n.len >= 8 && !n.comma);
+  const lastMoney = l => { const ns = numbers(l).filter(priceTok); return ns.length ? ns[ns.length - 1].value : null; };
+
+  const DATE_RE = /(20\d{2}|\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/;
+  const DATE8_RE = /(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/;
+  const TIME_RE = /(?<!\d)([01]?\d|2[0-3])\s*:\s*([0-5]\d)/;
+  const BIZ_RE = /(?<!\d)(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})(?!\d)/;
+  const TOTAL_KEYS = [['결제금액', 10], ['받을금액', 10], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
+    ['총액', 8], ['총합계', 8], ['총구매액', 8], ['판매총액', 7], ['총금액', 8], ['합계', 6], ['total', 6]];
+  const NON_ITEM = ['합계', '총액', '부가세', '부가가치세', '과세', '면세', '공급가', 'vat', '카드', '승인', '거스름', '받은', '현금', '포인트',
+    '사업자', '전화', 'tel', '주소', '대표', '일시', '영수증', '단가', '수량', '금액', '결제', '할부', '가맹', '매출', '신용',
+    '잔액', '적립', '번호', 'pos', '계산원', '캐셔', '고객', '감사', '교환', '환불', '상호', '매장', '점포', '봉사료', '물품가액'];
+
+  function bizValid(d) {
+    const n = [...d].map(Number), w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+    let s = 0; for (let i = 0; i < 9; i++) s += n[i] * w[i];
+    s += Math.floor(n[8] * 5 / 10);
+    return (10 - s % 10) % 10 === n[9];
+  }
+  const pad = n => String(n).padStart(2, '0');
+  function parseDate(lines) {
+    for (const l of lines) {
+      let m = l.match(DATE_RE), y, mo, d;
+      if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; if (y < 100) y += 2000; }
+      else if ((m = l.match(DATE8_RE))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+      else continue;
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) continue;
+      const t = l.slice(m.index + m[0].length).match(TIME_RE) || l.match(TIME_RE);
+      return { date: `${y}-${pad(mo)}-${pad(d)}`, time: t ? `${pad(+t[1])}:${t[2]}` : '' };
+    }
+    return { date: '', time: '' };
+  }
+
+  function parse(text) {
+    const raw = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const lines = raw.map(fixNumbers);
+    const key = l => strip(l).toLowerCase();
+    const r = { store: '', store_src: '', date: '', time: '', bizNo: '', bizOk: null, approval: '', items: [], discount: 0,
+      supply: null, vat: null, total: null, taxFree: false };
+    Object.assign(r, parseDate(lines));
+    for (const l of lines) {
+      const m = l.match(BIZ_RE);
+      let d = m ? m[1] + m[2] + m[3] : '';
+      if (!d && strip(l).includes('사업자')) {
+        const m2 = l.match(/사\s*업\s*자.*?(\d[\d\-\s]{8,14}\d)/);
+        const dd = m2 ? m2[1].replace(/\D/g, '') : '';
+        d = dd.length === 10 ? dd : '';
+      }
+      if (d) { r.bizNo = `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`; r.bizOk = bizValid(d); break; }
+    }
+    for (let i = 0; i < lines.length; i++) {
+      if (/승\s*[인민]\s*번\s*호/.test(lines[i])) {
+        for (const c of [lines[i].replace(/승\s*[인민]\s*번\s*호/, ''), lines[i + 1] || '', lines[i - 1] || '']) {
+          const m = c.match(/\d[\d\s]{5,11}\d/);
+          if (m) { r.approval = m[0].replace(/\s/g, ''); break; }
+        }
+        break;
+      }
+    }
+    for (const l of lines) {
+      const m = l.match(/(?:상\s*호|가\s*맹\s*점\s*명?|매\s*장\s*명|점\s*포\s*명)\s*[:：]?\s*(.+)/);
+      if (m && /[가-힣A-Za-z]/.test(m[1])) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화).*/i, '').trim(); r.store_src = 'label'; break; }
+    }
+    if (!r.store) for (const l of lines.slice(0, 6)) {
+      const k = key(l);
+      if (/[가-힣]{2,}/.test(k) && !/[<>≤≥]/.test(k) && lastMoney(l) == null && !/영수증|receipt|사업자|주소|전화|tel|대표|\d{3}-\d{2}/.test(k) && !DATE_RE.test(l)) {
+        r.store = l.replace(/^[*\[\]()#=\-<>\s]+|[*\[\]()#=\-<>\s]+$/g, ''); break;
+      }
+    }
+    let score = -1; const used = new Set();
+    lines.forEach((l, i) => {
+      const k = key(l), amt = lastMoney(l);
+      if (amt == null) return;
+      if (k.includes('면세') && amt > 0) r.taxFree = true;
+      for (const [kw, sc] of TOTAL_KEYS) {
+        if (k.includes(kw) && !k.includes('부가') && !k.includes('공급')) {
+          if (sc > score || (sc === score && amt > (r.total || 0))) { r.total = amt; score = sc; }
+          used.add(i); break;
+        }
+      }
+      if (/부가세|부가가치세|vat/.test(k)) { r.vat = amt; used.add(i); }
+      if (/공급가|과세물품|물품가액|과세금액|과세합|과세액/.test(k)) { r.supply = amt; used.add(i); }
+      if (/할인|에누리|쿠폰/.test(k) && !/할인전|할인가/.test(k)) { r.discount += Math.abs(amt); used.add(i); }
+    });
+    const SUMMARY = TOTAL_KEYS.map(x => x[0]).concat(['면세', '과세', '부가세', '부가가치세', '공급가', 'vat']);
+    let end = lines.findIndex(l => SUMMARY.some(kw => key(l).includes(kw)) && lastMoney(l) != null);
+    if (end < 0) end = lines.length;
+    for (let i = 0; i < end;) {
+      const l = lines[i], k = key(l);
+      if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
+      const ns = numbers(l), tail = [];
+      let nameEnd = ns.length ? ns[ns.length - 1].index : l.length;
+      for (let j = ns.length - 1; j >= 0; j--) {
+        const n = ns[j], after = l.slice(n.index + n.raw.length, j === ns.length - 1 ? l.length : ns[j + 1].index);
+        if (/[가-힣A-Za-z]/.test(after.replace(/[원개*xX×@]/g, ''))) break;
+        tail.unshift(n); nameEnd = n.index;
+      }
+      let toks = tail.filter(n => !(n.len >= 8 && !n.comma)), name = l.slice(0, nameEnd);
+      if (!toks.length || (toks.length === 1 && !toks[0].comma && toks[0].value < 100)) {
+        const nx = lines[i + 1];
+        if (nx != null && !hasLetters(nx) && !used.has(i + 1)) { toks = numbers(nx).filter(n => !(n.len >= 8 && !n.comma)); name = l; i++; }
+      }
+      i++;
+      if (!toks.length) continue;
+      name = name.replace(/^\s*\d{1,3}(?:[\s.)\]]+|(?=[가-힣A-Za-z]))/, '').replace(/[*#@_|~"'”“‘’]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      if (!/[가-힣A-Za-z]/.test(name)) continue;
+      const v = toks.map(n => n.value);
+      let unit = null, qty = 1, amount = v[v.length - 1];
+      if (v.length >= 3) {
+        const [a, b, c] = v.slice(-3);
+        if (b > 0 && b < 1000 && a * b === c) { unit = a; qty = b; amount = c; }
+        else if (a > 0 && a < 1000 && a * b === c) { unit = b; qty = a; amount = c; }
+        else { unit = a; qty = b < 1000 ? b : 1; amount = c; }
+      } else if (v.length === 2) {
+        const [a, b] = v;
+        if (a > 0 && a < 1000 && b >= 100) { qty = a; amount = b; unit = Math.round(b / a); }
+        else if (b > 0 && b < 1000 && a >= 100) { unit = a; qty = b; amount = a * b; }
+        else { unit = a; amount = b; }
+      }
+      if (amount >= 10 && amount <= 1e8) r.items.push({ name, unit, qty, amount });
+    }
+    return r;
+  }
+
+  const fmt = n => n == null || isNaN(n) ? '–' : Number(n).toLocaleString('ko-KR');
+  function validate(r) {
+    const c = [], s = r.items.reduce((a, it) => a + (+it.amount || 0), 0);
+    if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함']);
+    else if (!r.items.length) c.push(['bad', '품목을 찾지 못함']);
+    else {
+      const net = s - (+r.discount || 0);
+      c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`]);
+    }
+    for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`]);
+    if (r.supply != null && r.vat != null && r.total != null)
+      c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계'] : ['warn', '공급가액 + 부가세 ≠ 합계']);
+    if (r.vat != null && r.total && !r.taxFree) {
+      const e = Math.round(r.total / 11);
+      c.push(Math.abs(e - r.vat) <= 2 ? ['ok', '부가세 = 합계의 1/11'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`]);
+    }
+    c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`]) : ['warn', '사업자번호 없음']);
+    if (!r.store) c.push(['warn', '가맹점 이름 없음']);
+    if (!r.date) c.push(['warn', '날짜 없음']);
+    else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`]); }
+    return c;
+  }
+
+  // ---------- 가게 이름
+  const STORE_SUFFIX = /(편의점|마트|슈퍼|식당|카페|커피|약국|주유소|충전소|병원|의원|치과|한의원|센터|상회|상사|스토어|베이커리|제과|빵집|정육|분식|반점|치킨|피자|호프|주점|포차|김밥|국밥|식육|문구|서점|미용실|세탁|마켓|상점|매장|본점|지점|직영점|점)$/;
+  const BRANDS = ['GS25', 'CU', '세븐일레븐', '7-ELEVEN', '이마트24', 'EMART24', '미니스톱', '이마트', '홈플러스', '롯데마트', '코스트코',
+    '다이소', '올리브영', '스타벅스', 'STARBUCKS', '투썸', '이디야', '메가커피', '메가MGC', '컴포즈', '빽다방', '파리바게뜨', '뚜레쥬르',
+    '맥도날드', '버거킹', '롯데리아', 'KFC', '맘스터치', '배스킨', '던킨', '교촌', 'BBQ', 'BHC', '노브랜드', '하나로마트', '농협', '쿠팡',
+    'SK에너지', 'GS칼텍스', 'S-OIL', '현대오일뱅크'];
+  const STORE_STOP = /영수증|receipt|사업자|주소|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액/i;
+  const HEADER_ANCHOR = /사업자|주소|대표|전화|tel|등록번호/i;
+  const SUFFIX_WORDS = ['편의점', '마트', '슈퍼', '식당', '카페', '커피', '약국', '주유소', '병원', '의원', '치과', '한의원', '센터', '상회', '상사',
+    '스토어', '베이커리', '제과', '정육점', '분식', '반점', '치킨', '피자', '김밥', '국밥', '문구', '서점', '미용실', '세탁소', '마켓', '본점', '지점', '직영점'];
+
+  function cleanStore(text) {
+    const toks = text.replace(/[^가-힣A-Za-z0-9&\-\s:]/g, ' ').split(/\s+/).filter(w => w &&
+      !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w))));
+    while (toks.length && toks[0].length === 1 && !/[가-힣]/.test(toks[0])) toks.shift();
+    let s = toks.join(' ');
+    if (/^(?:[가-힣]\s)+[가-힣]$/.test(s)) s = s.replace(/\s/g, '');
+    const k = s.replace(/\s/g, '');
+    if (!SUFFIX_WORDS.some(x => k.endsWith(x))) {
+      for (const w of [...SUFFIX_WORDS].sort((a, b) => b.length - a.length)) {
+        const tail = k.slice(-w.length);
+        if (w.length >= 2 && k.length > w.length && tail !== w && tail.slice(0, -1) === w.slice(0, -1)) {
+          if (s.endsWith(tail)) s = s.slice(0, s.length - w.length) + w;
+          break;
+        }
+      }
+    }
+    return s;
+  }
+  function storeScore(text, conf) {
+    const s = cleanStore(text), k = s.replace(/\s/g, '');
+    if (k.length < 2 || STORE_STOP.test(k) || /사업|번호|번오/.test(k)) return [0, s];
+    const han = (k.match(/[가-힣]/g) || []).length, eng = (k.match(/[A-Za-z]/g) || []).length;
+    if (han + eng < 2) return [0, s];
+    let sc = conf * Math.min(han + eng * 0.5, 10);
+    if (STORE_SUFFIX.test(k)) sc += 5;
+    if (BRANDS.some(b => k.toLowerCase().includes(b.toLowerCase()))) sc += 6;
+    return [sc, s];
+  }
+  // difflib.SequenceMatcher.ratio 와 비슷한 유사도 (LCS 기반)
+  function sim(a, b) {
+    a = a.replace(/\s/g, ''); b = b.replace(/\s/g, '');
+    if (!a.length && !b.length) return 1;
+    const dp = Array(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = 0;
+      for (let j = 1; j <= b.length; j++) {
+        const tmp = dp[j];
+        dp[j] = a[i - 1] === b[j - 1] ? prev + 1 : Math.max(dp[j], dp[j - 1]);
+        prev = tmp;
+      }
+    }
+    return 2 * dp[b.length] / (a.length + b.length);
+  }
+  // cands: [{text, conf, src}]
+  function pickStore(r, lines, cands, stores) {
+    if (r.store_src === 'label' && r.store) return [r.store, '표기'];
+    const anchor = lines.findIndex(l => HEADER_ANCHOR.test(strip(l.text)));
+    const all = cands.concat(lines.slice(0, Math.max(anchor < 0 ? Math.min(6, lines.length) : anchor, 1)).map(l => ({ text: l.text, conf: l.conf, src: '머리줄' })));
+    const scored = [];
+    for (const c of all) { const [sc, s] = storeScore(c.text, c.conf); if (sc > 0) scored.push({ sc, s, src: c.src }); }
+    for (const x of scored) x.total = x.sc + scored.filter(y => y !== x && sim(x.s, y.s) >= 0.5).reduce((a, y) => a + 2 * sim(x.s, y.s), 0);
+    let best = scored.sort((a, b) => b.total - a.total)[0];
+    stores = stores || {};
+    if (best && best.total >= 3) {
+      const kb = r.bizOk ? stores[r.bizNo] : null;
+      if (kb && sim(best.s, kb) >= 0.4) return [kb, best.src + '+사전보정'];
+      const pool = Object.entries(stores).filter(([b]) => !(r.bizOk && r.bizNo !== b));
+      const k2 = pool.sort((x, y) => sim(best.s, y[1]) - sim(best.s, x[1]))[0];
+      if (k2 && sim(best.s, k2[1]) >= 0.6) return [k2[1], best.src + '+사전보정'];
+      return [best.s, best.src];
+    }
+    if (r.bizNo && r.bizOk && stores[r.bizNo]) return [stores[r.bizNo], '사업자번호사전'];
+    return r.store && storeScore(r.store, 1)[0] >= 3 ? [r.store, '추정'] : ['', ''];
+  }
+  // 머리 부분(사업자번호/주소 줄 위) 범위: 원본 좌표 y
+  function headerBottom(boxes, H) {
+    const a = boxes.filter(b => HEADER_ANCHOR.test(strip(b.text))).sort((p, q) => p.y0 - q.y0)[0];
+    return Math.min(Math.max(a ? a.y1 : H * 0.22, 0), H * 0.4);
+  }
+
+  return { groupRows, applyCorrections, parse, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+})();
+if (typeof module !== 'undefined') module.exports = RP;

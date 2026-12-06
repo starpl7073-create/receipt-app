@@ -1,0 +1,233 @@
+{
+// ===== 설정 =====
+const CLIENT_ID = '00000000-0000-0000-0000-000000000000';   // 마이크로소프트 앱 등록 후 바꿔 넣음
+const AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
+const SCOPES = 'Files.ReadWrite.All offline_access User.Read';
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+const REDIRECT = location.origin + location.pathname;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const setSt = (t, p) => { $('st').textContent = t; if (p != null) $('pg').style.width = Math.round(p * 100) + '%'; };
+
+// ===== 로그인 (PKCE) =====
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function login() {
+  const v = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem('pkce', JSON.stringify({ v, state }));
+  location.href = `${AUTH}/authorize?client_id=${CLIENT_ID}&response_type=code&response_mode=query&redirect_uri=${encodeURIComponent(REDIRECT)}` +
+    `&scope=${encodeURIComponent(SCOPES)}&code_challenge=${ch}&code_challenge_method=S256&state=${state}&prompt=select_account`;
+}
+async function tokenRequest(params) {
+  const res = await fetch(`${AUTH}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: CLIENT_ID, scope: SCOPES, ...params }) });
+  const j = await res.json();
+  if (!res.ok) throw new Error(j.error_description || j.error || '로그인 실패');
+  ls.set('tok', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in - 120) * 1000 });
+  return j.access_token;
+}
+async function handleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('code') && !q.get('error')) return;
+  history.replaceState(null, '', REDIRECT);
+  if (q.get('error')) { alertMsg('로그인 취소 또는 실패: ' + (q.get('error_description') || q.get('error'))); return; }
+  const p = JSON.parse(sessionStorage.getItem('pkce') || '{}');
+  if (p.state !== q.get('state')) { alertMsg('로그인 확인값이 맞지 않아요. 다시 시도해 주세요.'); return; }
+  try { await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: p.v }); }
+  catch (e) { alertMsg(e.message); }
+}
+async function accessToken() {
+  const t = ls.get('tok', null);
+  if (!t) return null;
+  if (t.access && Date.now() < t.exp) return t.access;
+  if (!t.refresh) return null;
+  try { return await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh }); }
+  catch (e) { ls.set('tok', null); return null; }   // 만료(SPA는 24시간) -> 다시 로그인
+}
+async function graph(path, opt = {}) {
+  const tok = await accessToken();
+  if (!tok) throw new Error('로그인이 필요해요');
+  const res = await fetch(path.startsWith('http') ? path : GRAPH + path, { ...opt, headers: { Authorization: 'Bearer ' + tok, ...(opt.headers || {}) } });
+  if (!res.ok) { let m = res.status; try { const j = await res.json(); m = j.error?.message || m; } catch (e) {} throw new Error(`원드라이브 오류: ${m}`); }
+  return res;
+}
+
+// ===== 수신함 (공유 링크 -> 폴더) =====
+async function resolveShare(url) {
+  const id = 'u!' + b64url(new TextEncoder().encode(url.trim()));
+  const item = await (await graph(`/shares/${id}/driveItem`)).json();
+  if (!item.folder) throw new Error('폴더 공유 링크가 아니에요');
+  const target = { driveId: item.parentReference.driveId, itemId: item.id, name: item.name };
+  ls.set('target', target);
+  return target;
+}
+async function target() {
+  const t = ls.get('target', null);
+  if (t) return t;
+  const url = ls.get('shareUrl', '');
+  if (!url) throw new Error('설정에서 수신함 공유 링크를 넣어 주세요');
+  return resolveShare(url);
+}
+async function uploadFile(name, blob, type) {
+  const t = await target();
+  await graph(`/drives/${t.driveId}/items/${t.itemId}:/${encodeURIComponent(name)}:/content`, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
+}
+async function syncDict() {   // PC가 학습한 가게/교정 사전 받아오기
+  try {
+    const t = await target();
+    const j = await (await graph(`/drives/${t.driveId}/items/${t.itemId}:/${encodeURIComponent('_사전.json')}:/content`)).json();
+    ls.set('dict', j);
+  } catch (e) {}
+}
+
+// ===== 업로드 대기열 (IndexedDB) =====
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open('receipt', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function qAll() { const d = await idb(); return new Promise(ok => { const r = d.transaction('q').objectStore('q').getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => ok([]); }); }
+async function qPut(x) { const d = await idb(); return new Promise(ok => { const t = d.transaction('q', 'readwrite'); t.objectStore('q').put(x); t.oncomplete = ok; t.onerror = ok; }); }
+async function qDel(id) { const d = await idb(); return new Promise(ok => { const t = d.transaction('q', 'readwrite'); t.objectStore('q').delete(id); t.oncomplete = ok; t.onerror = ok; }); }
+let flushing = false;
+async function flush() {
+  if (flushing) return; flushing = true;
+  try {
+    for (const x of await qAll()) {
+      try {
+        await uploadFile(x.id + '.jpg', x.blob, 'image/jpeg');
+        await uploadFile(x.id + '.json', new Blob([JSON.stringify(x.json)], { type: 'application/json' }), 'application/json');
+        await qDel(x.id);
+        markUploaded(x.id, true);
+      } catch (e) { markUploaded(x.id, false, e.message); break; }
+    }
+  } finally { flushing = false; showQueue(); }
+}
+async function showQueue() { const n = (await qAll()).length; $('qinfo').textContent = n ? `업로드 대기 ${n}장` : ''; }
+
+// ===== 기록 =====
+function hist() { return ls.get('hist', []); }
+function addHist(h) { const a = hist(); a.unshift(h); ls.set('hist', a.slice(0, 100)); drawHist(); }
+function markUploaded(id, ok, err) {
+  const a = hist(); const h = a.find(x => x.id === id);
+  if (h) { h.up = ok ? '업로드됨' : '대기 중'; h.err = err || ''; ls.set('hist', a); drawHist(); }
+  const n = $('upNote'); if (n && a[0] && a[0].id === id) n.textContent = ok ? '✓ 원드라이브 수신함에 올렸어요. PC가 켜지면 저장·학습돼요.' : `업로드 대기 중 (${err || '연결 확인'}) · 자동으로 다시 시도해요`;
+}
+function drawHist() {
+  const a = hist();
+  $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || '가맹점?')}</span><span class="t">${h.total == null ? '–' : esc(RP.fmt(h.total)) + '원'}</span>
+    <span class="m">${esc(h.date || '날짜?')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span></div>`).join('')
+    : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
+}
+
+// ===== 인식 =====
+async function loadBitmap(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    const url = URL.createObjectURL(file), im = new Image();
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('사진을 열 수 없어요')); im.src = url; });
+    return im;
+  }
+}
+function scaled(src, maxSide) {
+  const W = src.width || src.naturalWidth, H = src.height || src.naturalHeight, s = Math.min(1, maxSide / Math.max(W, H));
+  const c = new OffscreenCanvas(Math.round(W * s), Math.round(H * s));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+async function headerCands(canvas, boxes) {   // 큰 글씨 상호: 머리 부분만 작게 줄여 다시 읽기
+  const hb = RP.headerBottom(boxes, canvas.height);
+  if (hb < 24) return [];
+  const out = [];
+  for (const tw of [600, 400, 280]) {
+    const s = tw / canvas.width, ch = Math.max(16, Math.round((hb + 6) * s));
+    const c = new OffscreenCanvas(tw + 48, ch + 48), x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(canvas, 0, 0, canvas.width, hb + 6, 24, 24, tw, ch);
+    for (const l of RP.groupRows(await OCR.read(c))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
+  }
+  return out;
+}
+async function processFile(file) {
+  const t0 = performance.now();
+  setSt('인식 엔진 준비 중…', 0.02);
+  await OCR.init(m => setSt(m, 0.05));
+  const bmp = await loadBitmap(file);
+  const canvas = scaled(bmp, 2000);
+  setSt('글자 찾는 중…', 0.1);
+  const boxes = await OCR.read(canvas, (i, n) => setSt(`글자 읽는 중 ${i}/${n}`, 0.1 + 0.6 * i / n));
+  const lines = RP.groupRows(boxes);
+  const dict = ls.get('dict', { stores: {}, corrections: {} });
+  const ocrText = lines.map(l => l.text).join('\n');
+  const fixed = RP.applyCorrections(ocrText, dict.corrections);
+  const r = RP.parse(fixed);
+  setSt('가게 이름 찾는 중…', 0.75);
+  const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes), dict.stores);
+  r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
+  const checks = RP.validate(r), status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
+  const now = new Date(), p2 = n => String(n).padStart(2, '0');
+  const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
+  const up = scaled(bmp, 2400);
+  const blob = await up.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+  const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
+  await qPut({ id, blob, json });
+  addHist({ id, store: r.store, date: r.date, total: r.total, status, up: '대기 중' });
+  drawResult(r, checks, status, ocrText, json.ms);
+  setSt(`완료 · ${(json.ms / 1000).toFixed(1)}초`, 1);
+  flush();
+}
+function drawResult(r, checks, status, ocrText, ms) {
+  const ok = status === '통과';
+  $('result').innerHTML = `<div class="slip">
+    <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? '✓ 통과' : '⚠ 검증필요 · PC에서 다시 확인해요'}</span>
+    <h2>${esc(r.store || '가맹점 이름 못 찾음')}</h2>
+    <div class="meta">${esc(r.date || '날짜?')} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
+    <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
+    ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
+    <div class="total"><span>합계</span><b>${esc(RP.fmt(r.total))}원</b></div>
+    <ul class="checks">${checks.map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul>
+    <div class="up" id="upNote">원드라이브 수신함으로 올리는 중…</div>
+    <details class="raw"><summary>읽은 글자 원문 보기</summary><pre>${esc(ocrText)}</pre></details>
+  </div>`;
+}
+
+async function runFiles(files) {
+  $('cam').disabled = $('lib').disabled = true;
+  try { for (const f of files) { try { await processFile(f); } catch (e) { setSt('실패: ' + e.message, 0); console.error(e); } } }
+  finally { $('cam').disabled = $('lib').disabled = false; $('cam').value = $('lib').value = ''; }
+}
+$('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
+$('lib').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
+
+// ===== 설정 창 =====
+function alertMsg(m) { $('setup').showModal(); $('setupMsg').textContent = m; }
+$('btnSetup').addEventListener('click', () => { $('shareUrl').value = ls.get('shareUrl', ''); $('setupMsg').textContent = ''; $('setup').showModal(); });
+$('btnClose').addEventListener('click', () => $('setup').close());
+$('btnLogin').addEventListener('click', () => { ls.set('shareUrl', $('shareUrl').value.trim()); login(); });
+$('btnSave').addEventListener('click', async () => {
+  ls.set('shareUrl', $('shareUrl').value.trim()); ls.set('target', null);
+  $('setupMsg').textContent = '확인 중…';
+  try { const t = await resolveShare(ls.get('shareUrl', '')); $('setupMsg').textContent = `연결됨: ${t.name}`; await syncDict(); flush(); refreshWho(); }
+  catch (e) { $('setupMsg').textContent = e.message; }
+});
+async function refreshWho() {
+  const tok = await accessToken();
+  if (!tok) { $('who').textContent = '로그인 필요'; return; }
+  try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? ' · 수신함 연결됨' : ' · 수신함 미설정'); }
+  catch (e) { $('who').textContent = '로그인 필요'; }
+}
+window.addEventListener('online', flush);
+
+(async () => {
+  drawHist(); showQueue();
+  await handleRedirect();
+  await refreshWho();
+  if (await accessToken()) {
+    if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
+    syncDict(); flush();
+  } else if (!ls.get('shareUrl', '')) { $('setup').showModal(); }
+  OCR.init(m => setSt(m)).then(() => setSt('준비됐어요. 영수증을 찍어 주세요.', 0)).catch(e => setSt('모델 준비 실패: ' + e.message));
+})();
+}
