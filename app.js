@@ -254,7 +254,7 @@ $('btnSave').addEventListener('click', async () => {
 });
 async function refreshWho() {
   const tok = await accessToken();
-  if (!tok) { $('who').textContent = '자동 업로드 꺼짐'; return; }
+  if (!tok) { $('who').textContent = '찍고 → 원드라이브로 보내기'; return; }
   try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? ' · 수신함 연결됨' : ' · 수신함 미설정'); }
   catch (e) { $('who').textContent = '로그인 필요'; }
 }
