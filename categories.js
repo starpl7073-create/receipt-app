@@ -1,0 +1,67 @@
+// 지출 카테고리 자동 분류 (PC categories.py 와 같은 규칙)
+'use strict';
+const CAT = (() => {
+const CATEGORIES = ["식비", "카페·간식", "장보기", "생활용품", "교통·차량", "주거·통신", "의료·건강", "쇼핑", "문화·여가", "교육·도서", "경조사·선물", "우편·배송", "기타"];
+const ACCOUNT_MAP = {"식비": "복리후생비", "카페·간식": "복리후생비", "장보기": "복리후생비", "생활용품": "소모품비", "교통·차량": "여비교통비", "주거·통신": "통신비", "의료·건강": "복리후생비", "쇼핑": "소모품비", "문화·여가": "복리후생비", "교육·도서": "교육훈련비", "경조사·선물": "기업업무추진비", "우편·배송": "운반비", "기타": "잡비"};
+const ITEM_RULES = [
+  ["경조사·선물", new RegExp("화환|축의|조의|근조|꽃다발|선물세트|상품권", 'i')],
+  ["우편·배송", new RegExp("등기|택배|우편|소포|익일특급|퀵서비스|배송비", 'i')],
+  ["교통·차량", new RegExp("휘발유|경유|LPG|주유|충전|주차|세차|통행료|하이패스|택시|요소수|엔진오일", 'i')],
+  ["의료·건강", new RegExp("진료|처방|조제|약$|정$|캡슐|시럽|파스|밴드|마스크|소독|연고|비타민|영양제|타이레놀|판콜|게보린", 'i')],
+  ["식비", new RegExp("버거|치킨|피자|도시락|김밥|라면|우동|국밥|찌개|탕$|백반|정식|덮밥|볶음밥|짜장|짬뽕|탕수육|돈까스|돈가스|초밥|회$|삼겹|갈비|불고기|족발|보쌈|떡볶이|순대|샌드위치|샐러드|파스타|스테이크|냉면|칼국수|만두|세트|식사|정식|배달비|배달팁|공기밥", 'i')],
+  ["카페·간식", new RegExp("커피|아메리카노|라떼|카푸치노|에스프레소|칸타타|티오피|TOP|바리스타|프라푸치노|스무디|에이드|주스|쥬스|음료|생수|아이시스|삼다수|제주|탄산|콜라|사이다|펩시|환타|밀크티|녹차|홍차|우유|요구르트|요거트|아이스크림|빙수|과자|스낵|초콜릿|초코|사탕|젤리|껌|빵|케이크|쿠키|도넛|마카롱|와플|붕어빵", 'i')],
+  ["장보기", new RegExp("계란|달걀|쌀$|두부|콩나물|양파|대파|감자|고구마|당근|배추|김치|돼지|소고기|닭고기|정육|생선|고등어|과일|사과|바나나|딸기|귤|포도|채소|야채|햄$|소시지|참치|식용유|간장|고추장|된장|설탕|소금|밀가루", 'i')],
+  ["생활용품", new RegExp("종이컵|컵$|휴지|화장지|키친타올|물티슈|세제|섬유유연제|락스|주방|수세미|랩$|호일|지퍼백|비닐|봉투|쓰레기|건전지|배터리|전구|형광등|칫솔|치약|샴푸|린스|바디|비누|면도|생리대|기저귀|공구|드라이버|스크류|나사|볼트|너트|와샤|못$|몰딩|테이프|가위|칼$|커터|접착|본드|실리콘|철물|페인트", 'i')],
+  ["교육·도서", new RegExp("도서|책$|교재|문제집|노트|공책|볼펜|연필|샤프|지우개|파일|클립|포스트잇|A4|복사지|토너|잉크|수강", 'i')],
+  ["주거·통신", new RegExp("관리비|전기요금|가스요금|수도요금|통신요금|휴대폰요금|인터넷요금|요금제", 'i')],
+  ["문화·여가", new RegExp("입장|관람|영화|티켓|숙박|객실|노래방|볼링|당구|PC방|헬스|수영|골프", 'i')],
+  ["쇼핑", new RegExp("티셔츠|셔츠|바지|청바지|자켓|코트|신발|운동화|양말|가방|지갑|모자|화장품|립|파운데이션|이어폰|충전기|케이블", 'i')]
+];
+const TYPE_RULES = [
+  ["카페·간식", new RegExp("커피|카페|제과|베이커리|빵|디저트|아이스크림|음료|떡|도넛|와플|빙수|차\\s?전문", 'i')],
+  ["식비", new RegExp("음식|식당|한식|중식|일식|양식|분식|치킨|피자|햄버거|버거|패스트푸드|주점|호프|포차|고기|구이|국밥|면옥|반점|김밥|도시락|뷔페|횟집|초밥|족발|보쌈|찜|탕|레스토랑|키친|푸드", 'i')],
+  ["의료·건강", new RegExp("약국|의원|병원|치과|한의원|의료|보건|검진|안과|피부과|정형외과|내과|이비인후과|소아과|요양", 'i')],
+  ["교통·차량", new RegExp("주유|충전소|주차|세차|자동차|카센터|정비|타이어|택시|렌터카|운송", 'i')],
+  ["우편·배송", new RegExp("우체국|우편|택배|물류|퀵", 'i')],
+  ["교육·도서", new RegExp("학원|교습|교육|서점|문고|도서|문구|독서실|스터디", 'i')],
+  ["문화·여가", new RegExp("숙박|호텔|모텔|펜션|리조트|여행|영화|극장|노래|코인|PC방|피씨방|볼링|당구|스포츠|헬스|피트니스|수영|골프|요가|필라테스|공연|전시|놀이|키즈카페|오락", 'i')],
+  ["장보기", new RegExp("슈퍼|마트|식료품|정육|축산|수산|청과|과일|채소|반찬|농협|하나로|식자재|시장", 'i')],
+  ["생활용품", new RegExp("철물|공구|건축자재|건재|생활용품|잡화|다이소|인테리어|페인트|조명|세탁|청소", 'i')],
+  ["쇼핑", new RegExp("의류|옷|신발|가방|패션|잡화점|전자|가전|휴대폰|화장품|코스메틱|안경|귀금속|시계|가구|백화점|아울렛", 'i')],
+  ["주거·통신", new RegExp("통신|부동산|관리사무소", 'i')],
+  ["경조사·선물", new RegExp("꽃집|플라워|화원|선물", 'i')]
+];
+const BRAND_CATEGORY = {"식비": ["맘스터치", "맥도날드", "버거킹", "롯데리아", "KFC", "서브웨이", "교촌", "BBQ", "BHC", "굽네", "도미노", "피자헛", "배달의민족", "요기요", "쿠팡이츠", "김밥천국", "본죽", "한솥"], "카페·간식": ["스타벅스", "STARBUCKS", "투썸", "이디야", "메가커피", "메가MGC", "컴포즈", "빽다방", "파리바게뜨", "뚜레쥬르", "던킨", "배스킨", "할리스", "폴바셋", "커피빈", "공차"], "장보기": ["이마트", "홈플러스", "롯데마트", "코스트코", "노브랜드", "하나로마트", "트레이더스", "GS더프레시", "롯데슈퍼"], "생활용품": ["다이소", "홈씨씨", "Homecc", "케이씨씨", "이케아", "IKEA"], "교통·차량": ["SK에너지", "GS칼텍스", "S-OIL", "현대오일뱅크", "알뜰주유소", "카카오T", "코레일", "SRT", "티머니"], "의료·건강": ["올리브영"], "우편·배송": ["우체국", "CJ대한통운", "한진택배", "롯데택배", "로젠"], "교육·도서": ["교보문고", "영풍문고", "알라딘", "예스24", "모닝글로리", "알파문구"]};
+const CONVENIENCE = ["GS25", "CU", "씨유", "세븐일레븐", "7-ELEVEN", "이마트24", "EMART24", "미니스톱", "cspace", "편의점"];
+
+const norm = s => (s || '').replace(/[^가-힣A-Za-z0-9]/g, '');
+const itemKey = n => norm((n || '').replace(/^\d+[.)]?\s*/, '').replace(/\(.*?\)/g, ''));
+function byRules(text, rules) { const t = norm(text); if (!t) return ''; for (const [c, re] of rules) if (re.test(t)) return c; return ''; }
+function storeCategory(store) {
+  const s = norm(store).toLowerCase();
+  for (const [cat, brands] of Object.entries(BRAND_CATEGORY))
+    for (const b of brands) { const k = norm(b).toLowerCase(); if (k && s.includes(k)) return [cat, '브랜드 ' + b]; }
+  if (CONVENIENCE.some(b => s.includes(norm(b).toLowerCase()))) return ['장보기', '편의점'];
+  const c = byRules(store, TYPE_RULES); return c ? [c, '상호'] : ['', ''];
+}
+// learned: { 'store:사업자번호': 카테고리, 'item:품목키': 카테고리 }
+function classify(r, learned = {}) {
+  const biz = (r.bizNo || '').replace(/\D/g, '');
+  let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store);
+  const totals = {};
+  for (const it of r.items || []) {
+    let c = CATEGORIES.includes(it.category) ? it.category : (learned['item:' + itemKey(it.name)] || byRules(it.name, ITEM_RULES));
+    if (!c || (c === '식비' && /배달비|배달팁/.test(it.name || ''))) c = sCat || c || '기타';
+    it.category = c; totals[c] = (totals[c] || 0) + (+it.amount || 0);
+  }
+  const best = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+  if (CATEGORIES.includes(r.category)) r.category_src = r.category_src || '지정';
+  else if (best && best[1] > 0) { r.category = best[0]; r.category_src = '품목' + (sWhy ? ` (${sWhy})` : ''); }
+  else if (sCat) { r.category = sCat; r.category_src = sWhy; }
+  else { r.category = '기타'; r.category_src = '모름'; }
+  r.account = ACCOUNT_MAP[r.category] || '잡비';
+  r.catTotals = Object.keys(totals).length ? totals : { [r.category]: +r.total || 0 };
+  return r;
+}
+return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory };
+})();

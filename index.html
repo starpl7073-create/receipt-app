@@ -91,6 +91,28 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .row .t{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .row .m{font-size:13px;color:var(--mute);grid-column:1/-1}
 </style>
+<style>
+.catline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.catline select{min-height:40px;border:1px solid var(--line);border-radius:999px;padding:0 14px;background:var(--lime);font:600 15px/1 inherit;color:var(--ink)}
+.acct{font-size:13px;color:var(--mute)}
+.ic{font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:0 6px;margin-left:4px;white-space:nowrap}
+.statbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stathead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.stathead button{min-height:36px;padding:0 12px}
+.stathead b{font-size:16px}
+.stathead small{display:block;font-weight:400;color:var(--mute);font-size:13px;text-align:center}
+.srow{display:grid;grid-template-columns:5.5em minmax(0,1fr) auto;grid-template-rows:auto auto;gap:0 10px;align-items:center;padding:6px 0;border-top:1px dashed var(--line)}
+.srow:first-child{border-top:0}
+.sc{font-weight:600;font-size:14px}
+.sb{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.sb i{display:block;height:100%;background:#2f8f6f;border-radius:5px}
+.sv{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.sa{grid-column:2/4;font-size:12px;color:var(--mute)}
+</style>
+  <section class="hist"><h3>카테고리별 지출 <small>이 폰에서 찍은 영수증</small></h3>
+    <div class="statbox"><div class="stathead"><button type="button" id="statPrev" aria-label="이전 달">‹</button>
+      <div><b id="statMonth"></b><small id="statTotal"></small></div><button type="button" id="statNext" aria-label="다음 달">›</button></div>
+      <div id="stats"></div></div></section>
   <section class="hist"><h3>최근 영수증 <small id="qinfo"></small></h3><div id="hist"><p class="empty">아직 찍은 영수증이 없어요.</p></div></section>
 
 <style>
@@ -120,6 +142,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <script src="parser.js"></script>
+<script src="categories.js"></script>
 <script src="ocr.js"></script>
 <script src="app.js"></script>
 </body>

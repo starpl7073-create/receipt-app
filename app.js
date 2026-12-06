@@ -141,10 +141,31 @@ function markUploaded(id, ok, err, label) {
   if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === '보냄' ? '✓ 공유로 보냈어요. 원드라이브 → 영수증_수신함을 골랐다면 PC가 켜질 때 저장돼요.' : '✓ 원드라이브 수신함에 올렸어요. PC가 켜지면 저장·학습돼요.')
     : `자동 업로드 대기 중 (${err || '연결 확인'}) · 아래 버튼으로 바로 보낼 수도 있어요`;
 }
+// ===== 카테고리별 지출 (이 폰에서 찍은 영수증 기준) =====
+let statMonth = new Date().toISOString().slice(0, 7);
+function drawStats() {
+  const a = hist().filter(h => (h.date || '').slice(0, 7) === statMonth && h.total);
+  const sum = {};
+  for (const h of a) {
+    const cats = h.cats && Object.keys(h.cats).length ? h.cats : { [h.cat || CAT.storeCategory(h.store)[0] || '기타']: h.total };   // 예전 기록은 가게 이름으로 추정
+    const base = Object.values(cats).reduce((x, y) => x + y, 0) || 1;
+    for (const [c, v] of Object.entries(cats)) sum[c] = (sum[c] || 0) + Math.round(h.total * v / base);   // 할인 등은 비율로 나눔
+  }
+  const rows = Object.entries(sum).sort((x, y) => y[1] - x[1]), tot = rows.reduce((x, y) => x + y[1], 0);
+  $('statMonth').textContent = statMonth.replace('-', '년 ') + '월';
+  $('statTotal').textContent = tot ? RP.fmt(tot) + '원 · ' + a.length + '건' : '';
+  $('stats').innerHTML = rows.length ? rows.map(([c, v]) => `<div class="srow"><span class="sc">${esc(c)}</span>
+      <span class="sb"><i style="width:${Math.max(2, Math.round(100 * v / rows[0][1]))}%"></i></span>
+      <span class="sv">${esc(RP.fmt(v))}원</span><span class="sa">${esc(CAT.ACCOUNT_MAP[c] || '')}</span></div>`).join('')
+    : '<p class="empty">이 달에 찍은 영수증이 없어요.</p>';
+}
+$('statPrev').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() - 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
+$('statNext').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() + 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
 function drawHist() {
+  drawStats();
   const a = hist();
   $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || '가맹점?')}</span><span class="t">${h.total == null ? '–' : esc(RP.fmt(h.total)) + '원'}</span>
-    <span class="m">${esc(h.date || '날짜?')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
+    <span class="m">${esc(h.date || '날짜?')} · ${esc(h.cat || '분류 전')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
     ${h.up === '대기 중' ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? '지금 보내기' : '원드라이브로 보내기'}</button>` : ''}</div>`).join('')
     : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
 }
@@ -202,6 +223,7 @@ async function processFile(file) {
   setSt('가게 이름 찾는 중…', 0.75);
   const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes), dict.stores);
   r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
+  CAT.classify(r, dict.cats || {});
   const checks = RP.validate(r), status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
@@ -210,7 +232,7 @@ async function processFile(file) {
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
   await qPut({ id, blob, json });
   lastItem = { id, blob, json };
-  addHist({ id, store: r.store, date: r.date, total: r.total, status, up: '대기 중' });
+  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, status, up: '대기 중', cat: r.category, cats: r.catTotals });
   drawResult(r, checks, status, ocrText, json.ms);
   setSt(`완료 · ${(json.ms / 1000).toFixed(1)}초`, 1);
   flush();
@@ -221,8 +243,10 @@ function drawResult(r, checks, status, ocrText, ms) {
     <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? '✓ 통과' : '⚠ 검증필요 · PC에서 다시 확인해요'}</span>
     <input class="storeIn" id="storeIn" value="${esc(r.store)}" placeholder="가맹점 이름 (눌러서 고치기)" aria-label="가맹점 이름">
     <div class="fixNote" id="fixNote">이름이 틀리면 눌러서 고치세요. 다음부터 자동으로 맞춰요.</div>
+    <div class="catline"><select id="catIn" aria-label="카테고리">${CAT.CATEGORIES.map(c => `<option${c === r.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <span class="acct" id="acct">회사 경비: ${esc(r.account || '')}</span></div>
     <div class="meta">${esc(r.date || '날짜?')} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
-    <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
+    <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(it.category)}</span>` : ''}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
     ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
     <div class="total"><span>합계</span><b>${esc(RP.fmt(r.total))}원</b></div>
     <ul class="checks">${checks.map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul>
@@ -249,6 +273,21 @@ $('result').addEventListener('change', async e => {
   const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; ls.set('hist', a); drawHist(); }
   $('fixNote').textContent = '✓ 기억했어요. 다음부터 이 가게는 자동으로 맞춰요.';
 });
+// 카테고리 고치기 -> 이 가게는 다음부터 이 카테고리 + PC에도 '사람이 확인한 값'으로 보냄
+$('result').addEventListener('change', async e => {
+  if (e.target.id !== 'catIn' || !lastItem) return;
+  const nv = e.target.value, r = lastItem.json.result;
+  const dict = ls.get('dict', { stores: {}, corrections: {} }); dict.cats = dict.cats || {};
+  const biz = (r.bizNo || '').replace(/\D/g, '');
+  if (biz.length === 10 && r.bizOk) dict.cats['store:' + biz] = nv;
+  ls.set('dict', dict);
+  r.category = nv; r.category_src = '사람확인'; r.account = CAT.ACCOUNT_MAP[nv] || '잡비';
+  lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), category: nv };
+  await qPut(lastItem);
+  const a = hist(); const h = a.find(x => x.id === lastItem.id);
+  if (h) { h.cat = nv; h.cats = { [nv]: +h.total || 0 }; ls.set('hist', a); drawHist(); }
+  $('acct').textContent = '회사 경비: ' + r.account + ' · ✓ 기억했어요';
+});
 // PC가 배운 사전(_사전.json) 불러오기
 $('dictFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -257,6 +296,7 @@ $('dictFile').addEventListener('change', async e => {
     const dict = ls.get('dict', { stores: {}, corrections: {} });
     dict.stores = { ...(dict.stores || {}), ...(j.stores || {}) };
     dict.corrections = { ...(dict.corrections || {}), ...(j.corrections || {}) };
+    dict.cats = { ...(dict.cats || {}), ...(j.categories || {}) };
     ls.set('dict', dict);
     setSt(`사전을 불러왔어요 · 가게 ${Object.keys(dict.stores).length}곳, 교정 ${Object.keys(dict.corrections).length}개`);
   } catch (err) { setSt('사전 파일을 읽지 못했어요: ' + err.message); }
