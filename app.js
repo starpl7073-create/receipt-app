@@ -219,7 +219,8 @@ function drawResult(r, checks, status, ocrText, ms) {
   const ok = status === '통과';
   $('result').innerHTML = `<div class="slip">
     <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? '✓ 통과' : '⚠ 검증필요 · PC에서 다시 확인해요'}</span>
-    <h2>${esc(r.store || '가맹점 이름 못 찾음')}</h2>
+    <input class="storeIn" id="storeIn" value="${esc(r.store)}" placeholder="가맹점 이름 (눌러서 고치기)" aria-label="가맹점 이름">
+    <div class="fixNote" id="fixNote">이름이 틀리면 눌러서 고치세요. 다음부터 자동으로 맞춰요.</div>
     <div class="meta">${esc(r.date || '날짜?')} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
     ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
@@ -232,6 +233,35 @@ function drawResult(r, checks, status, ocrText, ms) {
 }
 
 $('result').addEventListener('click', e => { if (e.target.id === 'btnShare' && lastItem) shareItem(lastItem); });
+// 가게 이름 고치기 -> 폰 사전에 기억 + PC로 보낼 결과에 '사람이 확인한 값'으로 표시
+$('result').addEventListener('change', async e => {
+  if (e.target.id !== 'storeIn' || !lastItem) return;
+  const nv = e.target.value.trim(), r = lastItem.json.result, old = r.store || '';
+  if (!nv || nv === old) return;
+  const dict = ls.get('dict', { stores: {}, corrections: {} });
+  dict.stores = dict.stores || {}; dict.corrections = dict.corrections || {};
+  if (r.bizNo && r.bizOk) dict.stores[r.bizNo] = nv;
+  if (old.replace(/\s/g, '').length >= 2 && RP.sim(old, nv) >= 0.4) dict.corrections[old] = nv;
+  ls.set('dict', dict);
+  r.store = nv; r.store_src = '사람확인';
+  lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), store: nv };
+  await qPut(lastItem);
+  const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; ls.set('hist', a); drawHist(); }
+  $('fixNote').textContent = '✓ 기억했어요. 다음부터 이 가게는 자동으로 맞춰요.';
+});
+// PC가 배운 사전(_사전.json) 불러오기
+$('dictFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    const dict = ls.get('dict', { stores: {}, corrections: {} });
+    dict.stores = { ...(dict.stores || {}), ...(j.stores || {}) };
+    dict.corrections = { ...(dict.corrections || {}), ...(j.corrections || {}) };
+    ls.set('dict', dict);
+    setSt(`사전을 불러왔어요 · 가게 ${Object.keys(dict.stores).length}곳, 교정 ${Object.keys(dict.corrections).length}개`);
+  } catch (err) { setSt('사전 파일을 읽지 못했어요: ' + err.message); }
+  e.target.value = '';
+});
 
 async function runFiles(files) {
   $('cam').disabled = $('lib').disabled = true;
