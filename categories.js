@@ -63,5 +63,44 @@ function classify(r, learned = {}) {
   r.catTotals = Object.keys(totals).length ? totals : { [r.category]: +r.total || 0 };
   return r;
 }
-return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory };
+
+// ===== 카드: 카드사 + 끝 네 자리만 다룬다 =====
+const CARD_CO = '(KB국민|국민|신한|삼성|현대|롯데|하나|우리|BC|비씨|NH농협|농협|씨티|IBK|기업|카카오뱅크|카카오|토스|케이뱅크|수협|광주|전북|제주|경남|부산|대구|SC제일|우체국)';
+const CARD_NAME_RE = new RegExp(CARD_CO + '\\s*(법인|기업|체크|개인)?\\s*카드');
+const CARD_NO_RE = /(?<!\d)(\d{4}[\s-]?\d{2,4}[\d*\s-]{3,}[\d*])/;
+function cardTail(no) {
+  const d = (no || '').replace(/[^\d*]/g, '');
+  if (d.length - d.replace(/\*+$/, '').length >= 2) return '';
+  const t = d.length >= 4 ? d.slice(-4) : d;
+  return /\d/.test(t) ? t : '';
+}
+function tailMatch(a, b) {
+  if (!a || !b) return false;
+  a = a.slice(-4).padStart(4, '*'); b = b.slice(-4).padStart(4, '*');
+  let n = 0; for (let i = 0; i < 4; i++) { if (a[i] === '*' || b[i] === '*') continue; if (a[i] !== b[i]) return false; n++; }
+  return n >= 3;
+}
+function parseCard(lines) {
+  let name = '', no = '';
+  const labeled = lines.filter(l => /카\s*드\s*(사\s*명|명)|발급사/.test(l));
+  for (const l of [...labeled, ...lines]) {
+    const m = l.replace(/\s/g, '').match(CARD_NAME_RE);
+    if (m && !/매입/.test(l.slice(0, Math.max(0, l.indexOf(m[1]))))) { name = m[0]; break; }
+  }
+  for (let i = 0; i < lines.length && !no; i++) {
+    if (!/카\s*드\s*번\s*호/.test(lines[i]) && !lines[i].includes('*')) continue;
+    for (const c of [lines[i], lines[i + 1] || '', lines[i - 1] || '']) {
+      const m = c.match(CARD_NO_RE);
+      if (m && m[1].includes('*') && (m[1].match(/\d/g) || []).length >= 6) { no = m[1].replace(/\s/g, ''); break; }
+    }
+  }
+  const tail = cardTail(no), co = (name.replace(/\s/g, '').match(new RegExp('^' + CARD_CO)) || [])[1] || name;
+  return { name, tail, label: (co + (tail ? ' ·' + tail : '')).trim() };
+}
+// kinds: { '끝:0451': '개인' }
+function cardKind(card, kinds = {}) {
+  for (const [k, v] of Object.entries(kinds)) if (tailMatch(card.tail, k.slice(2))) return v;
+  return /법인|기업/.test(card.name) ? '법인' : '미분류';
+}
+return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory, parseCard, cardKind, cardTail, tailMatch };
 })();

@@ -96,6 +96,13 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .catline select{min-height:40px;border:1px solid var(--line);border-radius:999px;padding:0 14px;background:var(--lime);font:600 15px/1 inherit;color:var(--ink)}
 .acct{font-size:13px;color:var(--mute)}
 .ic{font-size:11px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:0 6px;margin-left:4px;white-space:nowrap}
+.cardline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0}
+.cl{font-size:14px;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{min-height:34px;border:0;border-radius:0;padding:0 12px;font-size:14px;background:transparent}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--g);color:#fff;font-weight:700}
+.seg.tabs{display:flex;margin:0 0 8px}.seg.tabs button{flex:1}
 .statbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
 .stathead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .stathead button{min-height:36px;padding:0 12px}
@@ -112,6 +119,7 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
   <section class="hist"><h3>카테고리별 지출 <small>이 폰에서 찍은 영수증</small></h3>
     <div class="statbox"><div class="stathead"><button type="button" id="statPrev" aria-label="이전 달">‹</button>
       <div><b id="statMonth"></b><small id="statTotal"></small></div><button type="button" id="statNext" aria-label="다음 달">›</button></div>
+      <div class="seg tabs" id="kindTabs"><button type="button" data-k="전체" class="on">전체</button><button type="button" data-k="법인">법인</button><button type="button" data-k="개인">개인</button><button type="button" data-k="미분류">미분류</button></div>
       <div id="stats"></div></div></section>
   <section class="hist"><h3>최근 영수증 <small id="qinfo"></small></h3><div id="hist"><p class="empty">아직 찍은 영수증이 없어요.</p></div></section>
 

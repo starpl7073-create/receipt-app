@@ -142,9 +142,10 @@ function markUploaded(id, ok, err, label) {
     : `자동 업로드 대기 중 (${err || '연결 확인'}) · 아래 버튼으로 바로 보낼 수도 있어요`;
 }
 // ===== 카테고리별 지출 (이 폰에서 찍은 영수증 기준) =====
-let statMonth = new Date().toISOString().slice(0, 7);
+let statMonth = new Date().toISOString().slice(0, 7), statKind = '전체';
 function drawStats() {
-  const a = hist().filter(h => (h.date || '').slice(0, 7) === statMonth && h.total);
+  const a = hist().filter(h => (h.date || '').slice(0, 7) === statMonth && h.total && (statKind === '전체' || (h.kind || '미분류') === statKind));
+  document.querySelectorAll('#kindTabs button').forEach(b => b.classList.toggle('on', b.dataset.k === statKind));
   const sum = {};
   for (const h of a) {
     const cats = h.cats && Object.keys(h.cats).length ? h.cats : { [h.cat || CAT.storeCategory(h.store)[0] || '기타']: h.total };   // 예전 기록은 가게 이름으로 추정
@@ -159,13 +160,14 @@ function drawStats() {
       <span class="sv">${esc(RP.fmt(v))}원</span><span class="sa">${esc(CAT.ACCOUNT_MAP[c] || '')}</span></div>`).join('')
     : '<p class="empty">이 달에 찍은 영수증이 없어요.</p>';
 }
+$('kindTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { statKind = b.dataset.k; drawStats(); } });
 $('statPrev').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() - 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
 $('statNext').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() + 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
 function drawHist() {
   drawStats();
   const a = hist();
   $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || '가맹점?')}</span><span class="t">${h.total == null ? '–' : esc(RP.fmt(h.total)) + '원'}</span>
-    <span class="m">${esc(h.date || '날짜?')} · ${esc(h.cat || '분류 전')} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
+    <span class="m">${esc(h.date || '날짜?')} · ${esc(h.cat || '분류 전')}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(h.kind) + ')' : '') : ''} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
     ${h.up === '대기 중' ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? '지금 보내기' : '원드라이브로 보내기'}</button>` : ''}</div>`).join('')
     : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
 }
@@ -224,6 +226,7 @@ async function processFile(file) {
   const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes), dict.stores);
   r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
   CAT.classify(r, dict.cats || {});
+  r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
   const checks = RP.validate(r), status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
@@ -232,7 +235,7 @@ async function processFile(file) {
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
   await qPut({ id, blob, json });
   lastItem = { id, blob, json };
-  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, status, up: '대기 중', cat: r.category, cats: r.catTotals });
+  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, status, up: '대기 중', cat: r.category, cats: r.catTotals, card: r.card.label, kind: r.card.kind });
   drawResult(r, checks, status, ocrText, json.ms);
   setSt(`완료 · ${(json.ms / 1000).toFixed(1)}초`, 1);
   flush();
@@ -245,6 +248,8 @@ function drawResult(r, checks, status, ocrText, ms) {
     <div class="fixNote" id="fixNote">이름이 틀리면 눌러서 고치세요. 다음부터 자동으로 맞춰요.</div>
     <div class="catline"><select id="catIn" aria-label="카테고리">${CAT.CATEGORIES.map(c => `<option${c === r.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <span class="acct" id="acct">회사 경비: ${esc(r.account || '')}</span></div>
+    <div class="cardline"><span class="cl">카드 ${esc(r.card && r.card.label || '모름')}</span>
+      ${r.card && r.card.tail ? `<span class="seg" id="kindSeg">${['법인', '개인', '미분류'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${k}</button>`).join('')}</span>` : '<span class="acct">끝자리가 안 보여요 · 결제 문자와 합쳐지면 채워져요</span>'}</div>
     <div class="meta">${esc(r.date || '날짜?')} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(it.category)}</span>` : ''}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
     ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
@@ -256,7 +261,20 @@ function drawResult(r, checks, status, ocrText, ms) {
   </div>`;
 }
 
-$('result').addEventListener('click', e => { if (e.target.id === 'btnShare' && lastItem) shareItem(lastItem); });
+$('result').addEventListener('click', async e => {
+  if (e.target.id === 'btnShare' && lastItem) return shareItem(lastItem);
+  const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
+  // 카드 종류 정하기 -> 이 카드(끝 네 자리)는 앞으로 계속 이 종류 + PC에도 전달
+  const kind = b.dataset.kind, card = lastItem.json.result.card;
+  const dict = ls.get('dict', { stores: {}, corrections: {} }); dict.cardKinds = dict.cardKinds || {};
+  if (kind === '미분류') delete dict.cardKinds['끝:' + card.tail]; else dict.cardKinds['끝:' + card.tail] = kind;
+  ls.set('dict', dict);
+  card.kind = kind; lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), card_kind: kind };
+  await qPut(lastItem);
+  const a = hist(); for (const h of a) if (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail)) h.kind = kind;
+  ls.set('hist', a); drawHist();
+  $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+});
 // 가게 이름 고치기 -> 폰 사전에 기억 + PC로 보낼 결과에 '사람이 확인한 값'으로 표시
 $('result').addEventListener('change', async e => {
   if (e.target.id !== 'storeIn' || !lastItem) return;
