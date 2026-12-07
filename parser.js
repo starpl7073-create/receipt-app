@@ -106,6 +106,10 @@ const RP = (() => {
     for (const l of lines) {
       const m = l.match(BIZ_RE);
       let d = m ? m[1] + m[2] + m[3] : '';
+      if (!d) {   // 사업자번호 뒤에 전화번호가 붙은 경우: 체크섬이 맞을 때만
+        const mg = l.match(/(?<!\d)(\d{3})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{5})(?=\d)/);
+        if (mg && bizValid(mg[1] + mg[2] + mg[3])) d = mg[1] + mg[2] + mg[3];
+      }
       if (!d && strip(l).includes('사업자')) {
         const m2 = l.match(/사\s*업\s*자.*?(\d[\d\-.\s]{8,16}\d)/);
         const dd = m2 ? m2[1].replace(/\D/g, '') : '';
@@ -123,8 +127,8 @@ const RP = (() => {
       }
     }
     for (const l of lines) {
-      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명)\s*[\]):：]\s*(.+)/) ||
-        l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명)\s+(?=[가-힣A-Za-z])(.+)/) ||
+      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
+        l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
       if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 3) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
     }
@@ -235,6 +239,7 @@ const RP = (() => {
     '스토어', '베이커리', '제과', '정육점', '분식', '반점', '치킨', '피자', '김밥', '국밥', '문구', '서점', '미용실', '세탁소', '마켓', '본점', '지점', '직영점'];
 
   function cleanStore(text) {
+    if (BIZ_RE.test(text) || /\s\/\s/.test(text)) text = text.split(/\s*[/|]\s*|(?<!\d)\d{3}\s*[-.]\s*\d{2}\s*[-.]\s*\d{5}/)[0] || text;   // '상호(지점) / 사업자번호 / 대표자' 한 줄 → 앞 칸만
     text = text.replace(/\(\s*[주유]\s*\)|㈜|주식회사|유한회사/g, ' ').replace(/\s*(요금\s*청구서?|청구서|고지서)\s*$/, '');   // 회사 꾸밈말 ('(주)소문난순대'의 '주 소'가 '주소'로 읽히지 않게)
     const toks = text.replace(/[^가-힣A-Za-z0-9&\-\s:]/g, ' ').split(/\s+/).filter(w => w &&
       !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w) && !/[가-힣]*\d+\s*(호점|차점|번가점)$/.test(w) &&
@@ -281,6 +286,13 @@ const RP = (() => {
     return 2 * dp[b.length] / (a.length + b.length);
   }
   // cands: [{text, conf, src}]
+  // 이름만 비슷한 다른 가게인지: 두 글자 넘게 연달아 다른 부분이 있으면 OCR 오타가 아니라 다른 지점 (PC other_branch 와 같음)
+  function otherBranch(a, b) {
+    a = (a || '').replace(/\s/g, ''); b = (b || '').replace(/\s/g, '');
+    let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    return Math.max(a.length - i - j, b.length - i - j) >= 2;
+  }
   function pickStore(r, lines, cands, stores) {
     if (r.store_src === 'label' && r.store) return [r.store, '표기'];
     const anchor = lines.findIndex(l => HEADER_ANCHOR.test(strip(l.text)));
@@ -299,7 +311,7 @@ const RP = (() => {
       if (kb && sim(best.s, kb) >= 0.4) return [kb, best.src + '+사전보정'];
       const pool = Object.entries(stores).filter(([b]) => !(r.bizOk && r.bizNo !== b));
       const k2 = pool.sort((x, y) => sim(best.s, y[1]) - sim(best.s, x[1]))[0];
-      if (k2 && sim(best.s, k2[1]) >= 0.6) return [k2[1], best.src + '+사전보정'];
+      if (k2 && sim(best.s, k2[1]) >= 0.6 && !otherBranch(best.s, k2[1])) return [k2[1], best.src + '+사전보정'];
       return [best.s, best.src];
     }
     if (r.bizNo && r.bizOk && stores[r.bizNo]) return [stores[r.bizNo], '사업자번호사전'];
