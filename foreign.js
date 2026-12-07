@@ -22,7 +22,7 @@ const NOT_ITEM = new RegExp('payment|deliver|sold to|points?\\b|reward|loyalty|s
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
   '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
 const NUM = '-?\\d{1,3}(?:[,\\s]\\d{3})*(?:\\.\\d{1,2})?|-?\\d+(?:\\.\\d{1,2})?';
-const MONEY_END = new RegExp('(?<![A-Za-z\\d.,])(' + NUM + ')\\s*(?:[A-Za-z]{1,3})?\\s*$');   // 3in1 145.25 의 1 을 금액에 붙이지 않음
+const MONEY_END = new RegExp('(?<![A-Za-z\\d.,])(' + NUM + ')\\s*(?:[A-Za-z]{1,3}|[€£¥₱$円])?\\s*$');   // 3in1 145.25 의 1 을 금액에 붙이지 않음
 const LETTER = /[A-Za-z가-힣ぁ-んァ-ン一-龥]/g, count = (s, re) => (s.match(re) || []).length;
 const num = s => { const v = parseFloat(String(s).replace(/[\s,]/g, '')); return isNaN(v) ? null : v; };
 const pad = n => String(n).padStart(2, '0');
@@ -89,7 +89,17 @@ function storeFromWeb(lines) {   // 상호가 잘려 안 보이면 영수증의 
   }
   return '';
 }
-function store(lines) {
+const STORE_CONT = /^(?:AT|&|AND|OF|THE|CO\.?|INC\.?)?\s*[A-Z][A-Z&'. ]{1,24}$/;
+const STORE_STOP_EN = /welcome|thank|receipt|invoice|official|sales|customer|copy|tax|vat|tin|tel|phone|store\s*#|cashier|order|table|server|guest/i;
+function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (THE TRADING POST / AT WHISTLER)
+  let s = store1(lines);
+  if (s && /^[A-Z0-9&'. ]+$/.test(s)) {
+    const i = lines.slice(0, 6).findIndex(l => l.includes(s)), nx = i >= 0 && lines[i + 1] ? lines[i + 1].trim() : '';
+    if (nx && STORE_CONT.test(nx) && !STORE_STOP_EN.test(nx) && nx.split(/\s+/).length <= 3) s = `${s} ${nx}`;
+  }
+  return s;
+}
+function store1(lines) {
   for (const l of lines.slice(0, 6)) {
     if (/\b(min|sn|tr#|tin|invoice|cashier|or no|pos|rfc)\b|^\W*[A-Z]{1,4}\s*[#:]/i.test(l) || count(l, /\d/g) > count(l, /[A-Za-z]/g)) continue;
     let s = l.replace(/operated\s*by:?.*?\b(inc|corp|corporation|ltd|co|llc)\b\.?,?/i, ' ').replace(/^[\s*\-=#,]+|[\s*\-=#,]+$/g, '');
