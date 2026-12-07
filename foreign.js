@@ -22,7 +22,7 @@ const NOT_ITEM = new RegExp('payment|deliver|sold to|points?\\b|reward|loyalty|s
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
   '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
 const NUM = '-?\\d{1,3}(?:[,\\s]\\d{3})*(?:\\.\\d{1,2})?|-?\\d+(?:\\.\\d{1,2})?';
-const MONEY_END = new RegExp('(' + NUM + ')\\s*(?:[A-Za-z]{1,3})?\\s*$');
+const MONEY_END = new RegExp('(?<![A-Za-z\\d.,])(' + NUM + ')\\s*(?:[A-Za-z]{1,3})?\\s*$');   // 3in1 145.25 의 1 을 금액에 붙이지 않음
 const LETTER = /[A-Za-z가-힣ぁ-んァ-ン一-龥]/g, count = (s, re) => (s.match(re) || []).length;
 const num = s => { const v = parseFloat(String(s).replace(/[\s,]/g, '')); return isNaN(v) ? null : v; };
 const pad = n => String(n).padStart(2, '0');
@@ -187,7 +187,7 @@ function validate(r) {
     const s = Math.round(r.items.reduce((a, it) => a + (+it.amount || 0), 0) * 100) / 100;
     // 세금이 따로 붙는 나라(미국 등)는 품목 + 세금 = 합계
     const ok = Math.abs(s - r.total) < 0.015 || (r.vat != null && Math.abs(s + r.vat - r.total) < 0.015);
-    c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['warn', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
+    c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
   }
   if (!r.store) c.push(['warn', '가맹점 이름 없음', 'noStore']);
   if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
