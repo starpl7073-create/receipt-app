@@ -138,6 +138,7 @@ const RP = (() => {
     for (let i = 0; i < end;) {
       const l = lines[i], k = key(l);
       if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
+      if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
       const ns = numbers(l), tail = [];
       let nameEnd = ns.length ? ns[ns.length - 1].index : l.length;
       for (let j = ns.length - 1; j >= 0; j--) {
