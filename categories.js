@@ -37,7 +37,21 @@ const CONVENIENCE = ["GS25", "CU", "씨유", "세븐일레븐", "7-ELEVEN", "이
 const norm = s => (s || '').replace(/[^가-힣A-Za-z0-9]/g, '');
 const itemKey = n => norm((n || '').replace(/^\d+[.)]?\s*/, '').replace(/\(.*?\)/g, ''));
 function byRules(text, rules) { const t = norm(text); if (!t) return ''; for (const [c, re] of rules) if (re.test(t)) return c; return ''; }
+// 해외 상호 (영어·스페인어·일본어·중국어)
+const EN_STORE_RULES = [
+  ['의료·건강', /pharmacy|drug|drugstore|clinic|hospital|medical|dental|watsons|mercury|farmacia|cl[ií]nica|薬|ドラッグ|アインズ|マツモトキヨシ|药/i],
+  ['카페·간식', /cafe|café|coffee|starbucks|bakery|dessert|tea\b|donut|ice cream|panader[ií]a|カフェ|珈琲|コーヒー|咖啡/i],
+  ['식비', /restaurant|restaurante|grill|kitchen|bistro|diner|eatery|bbq|burger|pizza|jollibee|mcdonald|kfc|chowking|noodle|ramen|sushi|taquer[ií]a|comedor|ラーメン|拉麺|食堂|寿司|餐厅|饭店/i],
+  ['장보기', /supermarket|grocery|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|スーパー|超市/i],
+  ['교통·차량', /taxi|grab|uber|airline|petron|shell|caltex|gas station|parking|toll|railway|pemex|gasolinera|eneos|レンタカー|駐車|加油站/i],
+  ['문화·여가', /hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
+  ['쇼핑', /mall|department|outlet|uniqlo|h&m|zara|duty free|boutique|免税|百貨店|ショップ|商场/i],
+];
 function storeCategory(store) {
+  if (/[A-Za-zぁ-んァ-ン一-龥]/.test(store || '') && !/[가-힣]/.test(store || '')) {
+    for (const [cat, re] of EN_STORE_RULES) if (re.test(store)) return [cat, '해외 상호'];
+    return ['', ''];   // 해외 상호에 한국 브랜드 낱말(CU 등)을 끼워 맞추지 않음
+  }
   const s = norm(store).toLowerCase();
   for (const [cat, brands] of Object.entries(BRAND_CATEGORY))
     for (const b of brands) { const k = norm(b).toLowerCase(); if (k && s.includes(k)) return [cat, '브랜드 ' + b]; }

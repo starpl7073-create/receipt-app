@@ -38,7 +38,7 @@ const KIND_NAMES = {
 // 문구: 문자열 또는 (값...) => 문자열
 const S = {
   ko: {
-    app: '영수증', badPhoto: '사진을 열 수 없어요', tagline: '찍고 → 원드라이브로 보내기', setup: '설정', shoot: '📷 영수증 찍기', lib: '사진첩에서',
+    app: '영수증', retry: '다른 언어 모델로 다시 읽는 중…', badPhoto: '사진을 열 수 없어요', tagline: '찍고 → 원드라이브로 보내기', setup: '설정', shoot: '📷 영수증 찍기', lib: '사진첩에서',
     dictBtn: 'PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)', firstModel: '처음 한 번은 인식 모델(약 20MB)을 내려받아요.',
     statsTitle: '카테고리별 지출', statsSub: '이 폰에서 찍은 영수증', prev: '이전 달', next: '다음 달',
     recent: '최근 영수증', empty: '아직 찍은 영수증이 없어요.', monthEmpty: '이 달에 찍은 영수증이 없어요.',
@@ -71,7 +71,7 @@ const S = {
     },
   },
   en: {
-    app: 'Receipts', badPhoto: 'Could not open the photo', tagline: 'Snap → send to OneDrive', setup: 'Settings', shoot: '📷 Scan receipt', lib: 'From photos',
+    app: 'Receipts', retry: 'Reading again with another language model…', badPhoto: 'Could not open the photo', tagline: 'Snap → send to OneDrive', setup: 'Settings', shoot: '📷 Scan receipt', lib: 'From photos',
     dictBtn: 'Load PC dictionary (OneDrive → receipt inbox → _사전.json)', firstModel: 'The first time, the recognition model (about 20 MB) is downloaded.',
     statsTitle: 'Spending by category', statsSub: 'Receipts scanned on this phone', prev: 'Previous month', next: 'Next month',
     recent: 'Recent receipts', empty: 'No receipts yet.', monthEmpty: 'No receipts this month.',
@@ -104,7 +104,7 @@ const S = {
     },
   },
   ja: {
-    app: 'レシート', badPhoto: '写真を開けません', tagline: '撮って → OneDriveへ送る', setup: '設定', shoot: '📷 レシートを撮る', lib: '写真から',
+    app: 'レシート', retry: '別の言語モデルで読み直しています…', badPhoto: '写真を開けません', tagline: '撮って → OneDriveへ送る', setup: '設定', shoot: '📷 レシートを撮る', lib: '写真から',
     dictBtn: 'PCの辞書を読み込む (OneDrive → 受信フォルダ → _사전.json)', firstModel: '初回のみ認識モデル(約20MB)をダウンロードします。',
     statsTitle: 'カテゴリ別の支出', statsSub: 'このスマホで撮ったレシート', prev: '前の月', next: '次の月',
     recent: '最近のレシート', empty: 'まだレシートがありません。', monthEmpty: 'この月のレシートはありません。',
@@ -137,7 +137,7 @@ const S = {
     },
   },
   zh: {
-    app: '收据', badPhoto: '无法打开照片', tagline: '拍照 → 发送到 OneDrive', setup: '设置', shoot: '📷 拍收据', lib: '从相册',
+    app: '收据', retry: '正在用其他语言模型重新识别…', badPhoto: '无法打开照片', tagline: '拍照 → 发送到 OneDrive', setup: '设置', shoot: '📷 拍收据', lib: '从相册',
     dictBtn: '导入电脑词典 (OneDrive → 收件文件夹 → _사전.json)', firstModel: '首次使用会下载识别模型(约20MB)。',
     statsTitle: '分类支出', statsSub: '本机拍摄的收据', prev: '上个月', next: '下个月',
     recent: '最近的收据', empty: '还没有收据。', monthEmpty: '本月没有收据。',
@@ -170,7 +170,7 @@ const S = {
     },
   },
   es: {
-    app: 'Recibos', badPhoto: 'No se pudo abrir la foto', tagline: 'Toma la foto → envía a OneDrive', setup: 'Ajustes', shoot: '📷 Escanear recibo', lib: 'Desde fotos',
+    app: 'Recibos', retry: 'Leyendo de nuevo con otro modelo de idioma…', badPhoto: 'No se pudo abrir la foto', tagline: 'Toma la foto → envía a OneDrive', setup: 'Ajustes', shoot: '📷 Escanear recibo', lib: 'Desde fotos',
     dictBtn: 'Cargar diccionario del PC (OneDrive → buzón de recibos → _사전.json)', firstModel: 'La primera vez se descarga el modelo de reconocimiento (unos 20 MB).',
     statsTitle: 'Gastos por categoría', statsSub: 'Recibos escaneados en este teléfono', prev: 'Mes anterior', next: 'Mes siguiente',
     recent: 'Recibos recientes', empty: 'Aún no hay recibos.', monthEmpty: 'No hay recibos este mes.',
@@ -204,6 +204,8 @@ const S = {
   },
 };
 
+// 언어별 기본 글자 인식 모델 (안 맞으면 다른 모델로 다시 읽음)
+const LANG_MODEL = { ko: 'korean', ja: 'multi', zh: 'multi', en: 'latin', es: 'latin' };
 const LOCALE = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', zh: 'zh-CN', es: 'es-MX' };
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -280,6 +282,6 @@ function apply() {
   document.dispatchEvent(new Event('i18n'));
 }
 
-return { LANGS, CURRENCIES, t, chk, catName, kindName, money, num, monthLabel, loadFx, convert, fxDay, apply, setPrefs, isSet, guessLang, guessCur,
+return { LANGS, CURRENCIES, model: () => LANG_MODEL[L()] || 'latin', t, chk, catName, kindName, money, num, monthLabel, loadFx, convert, fxDay, apply, setPrefs, isSet, guessLang, guessCur,
   get lang() { return L(); }, get cur() { return cur || guessCur(L()); } };
 })();

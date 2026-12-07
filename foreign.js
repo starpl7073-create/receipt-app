@@ -1,0 +1,200 @@
+// 해외 영수증 해석 (PC foreign.py 와 같은 규칙)
+//   FP.isForeign(lines)  한글이 거의 없고 해외 통화·영어 합계 낱말이 있으면 true
+//   FP.parse(lines)      -> {store, date, time, items[{name, unit, qty, amount}], total, vat, currency, taxId} (원래 통화, 소수 가능)
+//   FP.validate(r)       나라 공통 검사 (품목 합계 = 합계, 날짜) — 한국 사업자번호·부가세 검사는 하지 않음
+'use strict';
+const FP = (() => {
+const CUR_MARKS = [
+  ['PHP', /\bphp\b|₱|\bpeso/i], ['USD', /\busd\b|us\$/i], ['JPY', /\bjpy\b|円|¥|￥|合計|税込/i], ['EUR', /\beur\b|€/i],
+  ['GBP', /\bgbp\b|£/i], ['THB', /\bthb\b|฿|\bbaht\b/i], ['VND', /\bvnd\b|₫|\bvnđ\b|\bđ\b/i], ['CNY', /\bcny\b|\brmb\b|元|合计/i],
+  ['TWD', /\btwd\b|\bnt\$/i], ['HKD', /\bhkd\b|hk\$/i], ['SGD', /\bsgd\b|s\$/i], ['AUD', /\baud\b|a\$/i], ['MYR', /\bmyr\b|\brm\s?\d/i],
+  ['IDR', /\bidr\b|\brp\.?\s?\d/i], ['MXN', /\bmxn\b|m\.?n\.?\b|méxico|mexico|\bcdmx\b|\brfc\b/i],
+  ['CAD', /\bcad\b|c\$|canada|whistler|vancouver|toronto|montreal|calgary|banff|\bb\.?c\.?\s*$|\bbc\s+v\d/im],   // $ 보다 먼저
+  ['USD', /\$/],
+];
+const COUNTRY_HINT = [['PHP', /\btin\b|cebu|manila|makati|quezon|philippines|\bbir\b/i], ['USD', /\bsales tax\b|\btip\b|gratuity/i],
+  ['SGD', /singapore|\bgst reg/i], ['THB', /bangkok|thailand/i], ['VND', /vietnam|ha noi|ho chi minh|da nang/i]];
+const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*total|total\s*due|total\s*sales|total\s*a\s*pagar|importe\s*total/i, 10],
+  [/\btotal\b(?!\s*(items?|qty|quantity|savings?|discount|art[ií]culos))/i, 7], [/合\s*計|合计|お会計|total\s*php|tổng\s*cộng/i, 9],
+  [/金\s*額|\bamount\b(?!\s*due)|\bimporte\b/i, 6]];
+const NOT_ITEM = new RegExp('payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
+  'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
+  'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
+  '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
+const NUM = '-?\\d{1,3}(?:[,\\s]\\d{3})*(?:\\.\\d{1,2})?|-?\\d+(?:\\.\\d{1,2})?';
+const MONEY_END = new RegExp('(' + NUM + ')\\s*(?:[A-Za-z]{1,3})?\\s*$');
+const LETTER = /[A-Za-z가-힣ぁ-んァ-ン一-龥]/g, count = (s, re) => (s.match(re) || []).length;
+const num = s => { const v = parseFloat(String(s).replace(/[\s,]/g, '')); return isNaN(v) ? null : v; };
+const pad = n => String(n).padStart(2, '0');
+const NODEC = ['JPY', 'VND', 'IDR', 'KRW', 'TWD', 'CLP'];
+
+function currencyOf(text) {
+  for (const [c, re] of CUR_MARKS) if (re.test(text)) return c;
+  for (const [c, re] of COUNTRY_HINT) if (re.test(text)) return c;
+  return '';
+}
+function isForeign(lines) {
+  const text = lines.join('\n'), han = count(text, /[가-힣]/g), lat = count(text, /[A-Za-z]/g);
+  if (han >= 15 && han > lat * 0.15) return false;   // 한국 영수증 (영어 섞인 것 포함)
+  const dec = count(text, /\d\.\d{2}\b/g);
+  return !!currencyOf(text) || (lat > 40 && dec >= 2) || /[ぁ-んァ-ン一-龥]{4,}/.test(text);
+}
+
+const MON = 'janfebmaraprmayjunjulaugsepoctnovdec', MON_ES = { ene: 1, abr: 4, ago: 8, dic: 12 };
+const monIdx = s => { s = s.slice(0, 3).toLowerCase(); return MON_ES[s] || (MON.indexOf(s) >= 0 ? MON.indexOf(s) / 3 + 1 : 0); };
+function date(lines, cur) {
+  for (const l of lines) {
+    let y, mo, d, end;
+    let m = /(20\d{2})\s*[.\-/年]\s*(\d{1,2})\s*[.\-/月]\s*(\d{1,2})/.exec(l);
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; end = m.index + m[0].length; }
+    else {
+      m = /(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{2})(?=\d{1,2}:\d{2})/.exec(l) || /(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})(?!\d)/.exec(l);
+      if (m) {
+        const a = +m[1], b = +m[2]; y = +m[3]; end = m.index + m[0].length;
+        // 미국·필리핀은 월/일, 그 밖(유럽·중남미·동남아)은 대부분 일/월. 13 이상이면 확정
+        if (a > 12) { d = a; mo = b; } else if (b > 12) { mo = a; d = b; } else if (cur === 'USD' || cur === 'PHP') { mo = a; d = b; } else { d = a; mo = b; }
+      } else {
+        const M = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)';
+        let m2 = new RegExp('(\\d{1,2})\\s*(?:de\\s*)?' + M + '[a-z]*\\.?\\s*(?:de\\s*)?,?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
+        if (m2) { d = +m2[1]; mo = monIdx(m2[2]); y = +m2[3]; }
+        else {
+          m2 = new RegExp(M + '[a-z]*\\.?\\s*(\\d{1,2}),?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
+          if (!m2) continue;
+          mo = monIdx(m2[1]); d = +m2[2]; y = +m2[3];
+        }
+        end = m2.index + m2[0].length;
+      }
+    }
+    if (y < 100) y += 2000;
+    if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 2000 && y <= 2100)) continue;
+    const TP = /(\d{1,2})\s*[:時]\s*(\d{2})(?:\s*[:分]\s*\d{0,2})?\s*(am|pm)?/i;
+    let t = TP.exec(l.slice(end)) || TP.exec(l);
+    if (!t) for (const l2 of lines) { t = /time\b[^\d\n]*(?:\d+\s+)?(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?/i.exec(l2) || /hora\b[^\d\n]*(\d{1,2}):(\d{2})/i.exec(l2); if (t) break; }
+    let hm = '';
+    if (t) { let h = +t[1] % 24; if (t[3] && t[3].toLowerCase() === 'pm' && h < 12) h += 12; hm = `${pad(h)}:${t[2]}`; }
+    return [`${y}-${pad(mo)}-${pad(d)}`, hm];
+  }
+  return ['', ''];
+}
+
+const SHOP_WORDS = ['pharmacy', 'drugstore', 'drug', 'mart', 'market', 'store', 'shop', 'cafe', 'coffee', 'restaurant', 'grill', 'bakery',
+  'hotel', 'foods', 'food', 'kitchen', 'mall', 'supermarket', 'express'];
+function storeFromWeb(lines) {   // 상호가 잘려 안 보이면 영수증의 홈페이지 주소로 (www.rosepharmacy.com -> Rose Pharmacy)
+  for (const l of lines) {
+    const m = /(?:www\.\s*|https?:\/\/\s*)([a-z0-9\-]+)\.(?:com|ph|net|co|org|jp|sg|th|vn|mx)/i.exec(l);
+    if (!m) continue;
+    let w = m[1].toLowerCase().replace(/-/g, ' ');
+    for (const sw of SHOP_WORDS) if (w.endsWith(sw) && w.length > sw.length) { w = w.slice(0, -sw.length) + ' ' + sw; break; }
+    return w.split(/\s+/).filter(Boolean).map(x => x[0].toUpperCase() + x.slice(1)).join(' ');
+  }
+  return '';
+}
+function store(lines) {
+  for (const l of lines.slice(0, 6)) {
+    if (/\b(min|sn|tr#|tin|invoice|cashier|or no|pos|rfc)\b|^\W*[A-Z]{1,4}\s*[#:]/i.test(l) || count(l, /\d/g) > count(l, /[A-Za-z]/g)) continue;
+    let s = l.replace(/operated\s*by:?.*?\b(inc|corp|corporation|ltd|co|llc)\b\.?,?/i, ' ').replace(/^[\s*\-=#,]+|[\s*\-=#,]+$/g, '');
+    if (/operated by|branch|avenue|street|st\.|road|rd\.|blvd|city|tel|phone|tin|vat|reg|\d{3}-\d{3}|calle|col\.|c\.p\.|sucursal|北海道|東京都|大阪府|[都道府県市町村区]\S*\d|番地|丁目|〒|登録番号|納品書|領収|credit card|sales slip/i.test(s)) continue;
+    if (count(s, LETTER) >= 3) return s.replace(/\s{2,}/g, ' ');
+  }
+  return storeFromWeb(lines);
+}
+const clean = l => l.replace(/(\d),(\d{2})(?![\d,])/g, '$1.$2').replace(/(\d),\s+(\d{3})(?!\d)/g, '$1,$2');
+
+function parse(rawLines) {
+  const lines = rawLines.map(clean), text = lines.join('\n'), cur = currencyOf(text) || 'USD';
+  const r = { store: store(lines), items: [], total: null, vat: null, discount: 0, currency: cur, taxId: '', foreign: true };
+  [r.date, r.time] = date(lines, cur);
+  const tm = /\b(?:tin|rfc|vat\s*reg[^:]*|gst\s*reg[^:]*|abn)\s*[:#]?\s*([\dA-Z\-]{9,})/i.exec(text);
+  if (tm) r.taxId = tm[1];
+  let best = null;   // 합계: 가장 강한 합계 낱말 줄의 마지막 금액
+  lines.forEach((l, i) => {
+    for (const [re, w] of TOTAL_EN) {
+      if (!re.test(l)) continue;
+      const mm = MONEY_END.exec(l) || (i + 1 < lines.length && !/[A-Za-z]{3}/.test(lines[i + 1]) ? MONEY_END.exec(lines[i + 1]) : null);
+      const v = mm ? num(mm[1]) : null;
+      if (v && v > 0 && (!best || w > best[0] || (w === best[0] && i > best[2]))) best = [w, v, i];
+    }
+  });
+  if (best) r.total = best[1];
+  for (const l of lines) {   // 세금 줄 (면세·과세대상·영세율 줄은 제외)
+    if (/\b(vat|tax|gst|iva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
+      const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.vat = num(mm[1]); break; }
+    }
+  }
+  const nodec = NODEC.includes(cur);
+  let prev = '', prevIsName = false;
+  for (const l of lines) {
+    // 일본식: '@단가 x 수량 금액'
+    const jq = new RegExp('[@＠]\\s*¥?\\s*(' + NUM + ')\\s*[x×Xｘ]\\s*(\\d{1,4})\\s*[コ点個]?\\s*¥?\\s*(' + NUM + ')').exec(l) ||
+               new RegExp('¥\\s*(' + NUM + ')\\s*[x×]\\s*(\\d{1,4})\\s+¥?\\s*(' + NUM + ')').exec(l);
+    if (jq) {
+      const unit = num(jq[1]), qty = num(jq[2]), amt = num(jq[3]);
+      if (unit && qty && amt && Math.abs(unit * qty - amt) < 0.01 * amt + 1) {
+        let nm = l.slice(0, jq.index).replace(/^[\s.:*]+|[\s.:*]+$/g, '');
+        nm = count(nm, /[A-Za-zぁ-んァ-ン一-龥ｦ-ﾟ]/g) >= 2 ? nm : prev;
+        if (nm) { r.items.push({ name: nm, unit, qty, amount: amt }); prev = ''; prevIsName = false; continue; }
+      }
+    }
+    // 일본식: 이름 줄 다음에 '수량 금액' 만 있는 줄
+    const jn = new RegExp('^\\s*(\\d{1,3})\\s+¥?\\s*(' + NUM + ')\\s*[^\\d\\s]?\\s*$').exec(l);
+    if (jn && prev) {
+      const qty = num(jn[1]), amt = num(jn[2]);
+      if (qty && amt && amt >= qty) { r.items.push({ name: prev, unit: Math.round(amt / qty * 100) / 100, qty, amount: amt }); prev = ''; prevIsName = false; continue; }
+    }
+    // POS 표: 수량 단가 금액
+    const q3 = new RegExp('(?<![\\d.,])(\\d{1,4})\\s+(' + NUM + ')\\s+(' + NUM + ')\\s*[A-Za-z]{0,2}\\s*$').exec(l);
+    if (q3) {
+      const qty = num(q3[1]), unit = num(q3[2]), amt = num(q3[3]);
+      if (qty && unit && amt && q3[3].includes('.') && Math.abs(qty * unit - amt) < 0.01 * amt + 0.01) {
+        let nm = l.slice(0, q3.index).replace(/^[\s.:*]+|[\s.:*]+$/g, '');
+        nm = count(nm, /[A-Za-z]/g) >= 3 ? nm : prev;
+        if (nm) { r.items.push({ name: nm, unit, qty, amount: amt }); prev = ''; continue; }
+      }
+    }
+    // 이름 다음 줄 '수량 @ 단가 금액' (@를 0/O로 읽어도)
+    const q = new RegExp('(\\d+(?:\\.\\d+)?)\\s*(?:[A-Za-z]{0,6})?\\s*(?:[@x×]|\\s[0Oo]\\s)\\s*(' + NUM + ')\\s+(' + NUM + ')').exec(l);
+    if (q && prev) {
+      const qty = num(q[1]), unit = num(q[2]), amt = num(q[3]);
+      if (qty && unit && amt && Math.abs(qty * unit - amt) < 0.05 * amt + 0.01) { r.items.push({ name: prev, unit, qty, amount: amt }); prev = ''; continue; }
+    }
+    // '이름 ... 금액'
+    let mm = MONEY_END.exec(l);
+    const name = mm ? l.slice(0, mm.index).replace(/^[\s.:*]+|[\s.:*]+$/g, '') : '';
+    if (mm && nodec) {
+      const v = mm[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp('[¥￥₫]\\s*' + v + '|' + v + '\\s*[円内外]').test(l)) mm = null;   // 소수점 없는 통화는 ¥/円 표시가 붙은 금액만
+    }
+    if (mm && /20\d{2}\s*[年/\-.]|\d{1,2}:\d{2}/.test(l)) mm = null;
+    if (mm && count(name, LETTER) >= (nodec ? 2 : 3) && !NOT_ITEM.test(l) && (mm[1].includes('.') || nodec)) {
+      r.items.push({ name: name.replace(/^\d+\s+|[¥￥$€£₱฿₫]\s*$/g, '').trim(), unit: null, qty: 1, amount: num(mm[1]) });
+      prev = ''; continue;
+    }
+    const letters = count(l, /[A-Za-zぁ-んァ-ン一-龥ｦ-ﾟ]/g), digits = count(l, /\d/g);
+    if (!NOT_ITEM.test(l) && letters >= 2 && letters >= digits * 0.5 && !/item\s*no|description|descripci[oó]n/i.test(l)) {
+      const nm = l.replace(/^[\s*]+|[\s*]+$/g, '');
+      prev = prevIsName && prev.length < 40 ? prev + nm : nm;   // 이름이 두 줄로 나뉜 경우 이어 붙임
+      prevIsName = true;
+    } else prevIsName = false;
+  }
+  return r;
+}
+
+function validate(r) {
+  const c = [], money = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
+  else if (!r.items.length) c.push(['warn', '품목을 찾지 못함', 'noItems']);
+  else {
+    const s = Math.round(r.items.reduce((a, it) => a + (+it.amount || 0), 0) * 100) / 100;
+    // 세금이 따로 붙는 나라(미국 등)는 품목 + 세금 = 합계
+    const ok = Math.abs(s - r.total) < 0.015 || (r.vat != null && Math.abs(s + r.vat - r.total) < 0.015);
+    c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['warn', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
+  }
+  if (!r.store) c.push(['warn', '가맹점 이름 없음', 'noStore']);
+  if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
+  else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
+  return c;
+}
+
+return { isForeign, parse, validate, currencyOf };
+})();
+if (typeof module !== 'undefined') module.exports = FP;

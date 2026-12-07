@@ -1,14 +1,17 @@
-// 폰 브라우저에서 PaddleOCR(PP-OCRv5 검출 + 한국어 인식)을 onnxruntime-web으로 실행
+// 폰 브라우저에서 PaddleOCR(PP-OCRv5 검출 + 언어별 인식)을 onnxruntime-web으로 실행
 const OCR = (() => {
   const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
   const HF = 'https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/';
-  const FILES = {
-    det: HF + 'detection/PP-OCRv5_mobile_det_infer.onnx',
-    rec: HF + 'recognition/multi/korean/v5/korean_PP-OCRv5_mobile_rec_infer.onnx',
-    dict: HF + 'recognition/multi/korean/v5/ppocrv5_korean_dict.txt',
+  const DET = HF + 'detection/PP-OCRv5_mobile_det_infer.onnx';
+  // 글자 인식 모델: 언어마다 하나씩, 필요할 때만 내려받음 (폰에 저장)
+  const MODELS = {
+    korean: { rec: HF + 'recognition/multi/korean/v5/korean_PP-OCRv5_mobile_rec_infer.onnx', dict: HF + 'recognition/multi/korean/v5/ppocrv5_korean_dict.txt' },  // 한국어+영어 13MB
+    latin: { rec: HF + 'recognition/multi/latin/v5/latin_PP-OCRv5_mobile_rec_infer.onnx', dict: HF + 'recognition/multi/latin/v5/ppocrv5_latin_dict.txt' },     // 영어·스페인어 등 라틴 문자 8MB
+    multi: { rec: HF + 'recognition/PP-OCRv5_mobile_rec_infer.onnx', dict: HF + 'recognition/ppocrv5_dict.txt' },                                              // 중국어·일본어·영어 17MB
   };
   const CACHE = 'receipt-models-v1';
-  let det = null, rec = null, chars = null, ready = null;
+  let det = null, ready = null;
+  const recs = {}, loading = {};
 
   async function fetchCached(url, onBytes) {
     let cache = null;
@@ -23,20 +26,31 @@ const OCR = (() => {
     return buf.buffer;
   }
 
-  function init(onProgress) {
-    if (ready) return ready;
-    ready = (async () => {
-      ort.env.wasm.wasmPaths = ORT;
-      ort.env.wasm.numThreads = 1;
-      const mb = n => (n / 1048576).toFixed(1);
-      const step = (label) => (g, t) => onProgress && onProgress(`${label} ${mb(g)}${t ? ' / ' + mb(t) : ''}MB`);
-      const [d, r, t] = await Promise.all([fetchCached(FILES.det, step('검출 모델')), fetchCached(FILES.rec, step('한국어 모델')), fetchCached(FILES.dict)]);
+  const mb = n => (n / 1048576).toFixed(1);
+  const step = (label, onProgress) => (g, t) => onProgress && onProgress(`${label} ${mb(g)}${t ? ' / ' + mb(t) : ''}MB`);
+  function loadRec(name, onProgress) {
+    if (recs[name]) return Promise.resolve(recs[name]);
+    if (loading[name]) return loading[name];
+    const M = MODELS[name] || MODELS.korean;
+    loading[name] = (async () => {
+      const [r, t] = await Promise.all([fetchCached(M.rec, step('인식 모델', onProgress)), fetchCached(M.dict)]);
       onProgress && onProgress('모델 준비 중…');
-      det = await ort.InferenceSession.create(d, { executionProviders: ['wasm'] });
-      rec = await ort.InferenceSession.create(r, { executionProviders: ['wasm'] });
-      chars = new TextDecoder().decode(t).split(/\r?\n/).filter(c => c.length);
-    })().catch(e => { ready = null; throw e; });
-    return ready;
+      const sess = await ort.InferenceSession.create(r, { executionProviders: ['wasm'] });
+      recs[name] = { sess, chars: new TextDecoder().decode(t).split(/\r?\n/).filter(c => c.length) };
+      return recs[name];
+    })().finally(() => { delete loading[name]; });
+    return loading[name];
+  }
+  function init(onProgress, model = 'korean') {
+    if (!ready) {
+      ready = (async () => {
+        ort.env.wasm.wasmPaths = ORT;
+        ort.env.wasm.numThreads = 1;
+        const d = await fetchCached(DET, step('검출 모델', onProgress));
+        det = await ort.InferenceSession.create(d, { executionProviders: ['wasm'] });
+      })().catch(e => { ready = null; throw e; });
+    }
+    return ready.then(() => loadRec(model, onProgress));
   }
 
   // BGR 순서, 채널별 정규화한 [1,3,h,w] 텐서
@@ -110,7 +124,8 @@ const OCR = (() => {
   }
 
   // 한 줄 글자 인식 (CTC)
-  async function recognize(src, b) {
+  async function recognize(src, b, R) {
+    const rec = R.sess, chars = R.chars;
     const w = b.x1 - b.x0, h = b.y1 - b.y0;
     if (w < 4 || h < 4) return { text: '', conf: 0 };
     const tw = Math.min(3200, Math.max(16, Math.round(48 * w / h)));
@@ -129,16 +144,19 @@ const OCR = (() => {
     return { text, conf: cn ? cs / cn : 0 };
   }
 
-  async function read(src, onBox) {
-    const boxes = (await detect(src)).sort((a, b) => a.y0 - b.y0);
+  // 글자 찾기 + 읽기. 결과 상자는 boxes 로도 돌려줘서 다른 언어 모델로 다시 읽을 때 찾기를 반복하지 않음
+  async function read(src, onBox, model = 'korean', boxes = null) {
+    const R = await loadRec(model);
+    boxes = boxes || (await detect(src)).sort((a, b) => a.y0 - b.y0);
     const outs = [];
     for (let i = 0; i < boxes.length; i++) {
-      const r = await recognize(src, boxes[i]);
+      const r = await recognize(src, boxes[i], R);
       if (r.text.trim()) outs.push({ ...boxes[i], ...r });
       onBox && onBox(i + 1, boxes.length);
     }
+    outs.boxes = boxes;
     return outs;
   }
 
-  return { init, read, postprocess };
+  return { init, read, loadRec, postprocess, MODELS: Object.keys(MODELS) };
 })();

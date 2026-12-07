@@ -13,7 +13,7 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const T = (k, ...a) => I18N.t(k, ...a);
-const ocrMsg = m => String(m).replace('검출 모델', T('detModel')).replace('한국어 모델', T('recModel')).replace('모델 준비 중…', T('modelPrep'));
+const ocrMsg = m => String(m).replace('검출 모델', T('detModel')).replace('인식 모델', T('recModel')).replace('모델 준비 중…', T('modelPrep'));
 const upLabel = u => ({ uploaded: T('uploaded'), sent: T('sent'), waiting: T('waiting'), '업로드됨': T('uploaded'), '보냄': T('sent'), '대기 중': T('waiting') }[u] || u || '');
 const isWaiting = u => u === 'waiting' || u === '대기 중';
 // 영수증 통화 금액 + (내 통화와 다르면) 환산 금액
@@ -212,7 +212,7 @@ function scaled(src, maxSide) {
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
-async function headerCands(canvas, boxes) {   // 큰 글씨 상호: 머리 부분만 작게 줄여 다시 읽기
+async function headerCands(canvas, boxes, model) {   // 큰 글씨 상호: 머리 부분만 작게 줄여 다시 읽기
   const hb = RP.headerBottom(boxes, canvas.height);
   if (hb < 24) return [];
   const out = [];
@@ -221,30 +221,60 @@ async function headerCands(canvas, boxes) {   // 큰 글씨 상호: 머리 부�
     const c = new OffscreenCanvas(tw + 48, ch + 48), x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
     x.drawImage(canvas, 0, 0, canvas.width, hb + 6, 24, 24, tw, ch);
-    for (const l of RP.groupRows(await OCR.read(c))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
+    for (const l of RP.groupRows(await OCR.read(c, null, model))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
   }
   return out;
 }
 async function processFile(file) {
   const t0 = performance.now();
   setSt(T('engine'), 0.02);
-  await OCR.init(m => setSt(ocrMsg(m), 0.05));
+  let model = I18N.model();
+  await OCR.init(m => setSt(ocrMsg(m), 0.05), model);
   const bmp = await loadBitmap(file);
   const canvas = scaled(bmp, 2000);
   setSt(T('finding'), 0.1);
-  const boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.6 * i / n));
+  let boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.5 * i / n), model);
+  // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
+  const score = bs => { let s = 0, n = 0; for (const b of bs) { const k = b.text.replace(/\s/g, '').length; s += b.conf * k; n += k; } return n ? s / n : 0; };
+  const hangul = bs => bs.reduce((a, b) => a + (b.text.match(/[가-힣]/g) || []).length, 0);
+  let best = score(boxes);
+  const tryOthers = best < 0.85 || (model === 'korean' && hangul(boxes) < 15) || (model !== 'korean' && best < 0.9);
+  if (tryOthers) {
+    const order = { korean: ['multi', 'latin'], latin: ['multi', 'korean'], multi: ['latin', 'korean'] }[model] || [];
+    for (const m of order) {
+      if (best >= 0.92) break;
+      setSt(T('retry'), 0.62);
+      try {
+        await OCR.init(x => setSt(ocrMsg(x), 0.62), m);
+        const b2 = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.62 + 0.1 * i / n), m, boxes.boxes);
+        const s2 = score(b2);
+        if (s2 > best + 0.02) { boxes = b2; best = s2; model = m; }
+      } catch (e) { console.warn('모델 실패', m, e); }
+    }
+  }
   const lines = RP.groupRows(boxes);
   const dict = ls.get('dict', { stores: {}, corrections: {} });
   const ocrText = lines.map(l => l.text).join('\n');
   const fixed = RP.applyCorrections(ocrText, dict.corrections);
-  const r = RP.parse(fixed);
-  r.currency = r.currency || 'KRW';   // 지금 폰 인식은 한국 영수증 기준 (해외 영수증 해석은 다음 단계)
+  const texts = fixed.split('\n').filter(l => l.trim());
+  let r, checks;
   setSt(T('findStore'), 0.75);
-  const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes), dict.stores);
-  r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
-  CAT.classify(r, dict.cats || {});
-  r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
-  const checks = RP.validate(r), status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
+  if (FP.isForeign(texts)) {   // 해외 영수증: 통화·날짜·품목을 나라 방식대로
+    r = FP.parse(texts); r.store_src = r.store ? '해외' : '';
+    r.store = RP.applyCorrections(r.store, dict.corrections);
+    CAT.classify(r, dict.cats || {});
+    r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
+    checks = FP.validate(r);
+  } else {
+    r = RP.parse(fixed); r.currency = 'KRW';
+    const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model), dict.stores);
+    r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
+    CAT.classify(r, dict.cats || {});
+    r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
+    checks = RP.validate(r);
+  }
+  r.ocr_model = model;
+  const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
   const up = scaled(bmp, 2400);
@@ -412,6 +442,6 @@ document.addEventListener('i18n', () => {
     if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
     syncDict(); flush();
   }
-  OCR.init(m => setSt(ocrMsg(m))).then(() => setSt(T('ready'), 0)).catch(e => setSt(T('modelFail', e.message)));
+  OCR.init(m => setSt(ocrMsg(m)), I18N.model()).then(() => setSt(T('ready'), 0)).catch(e => setSt(T('modelFail', e.message)));
 })();
 }
