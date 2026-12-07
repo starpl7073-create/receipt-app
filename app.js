@@ -235,20 +235,25 @@ async function processFile(file) {
   setSt(T('finding'), 0.1);
   let boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.5 * i / n), model);
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
-  const score = bs => { let s = 0, n = 0; for (const b of bs) { const k = b.text.replace(/\s/g, '').length; s += b.conf * k; n += k; } return n ? s / n : 0; };
+  // 점수 = 확실하게 읽은 글자 수 (모르는 글자는 모델이 건너뛰므로, 숫자만 읽고 확신하는 경우를 걸러냄)
+  const len = b => b.text.replace(/\s/g, '').length;
+  const score = bs => bs.reduce((a, b) => a + b.conf * len(b), 0);
+  const avg = bs => { const n = bs.reduce((a, b) => a + len(b), 0); return n ? score(bs) / n : 0; };
+  const cover = bs => { const all = (bs.boxes || bs), e = all.reduce((a, b) => a + (b.x1 - b.x0) / Math.max(1, b.y1 - b.y0), 0); return e ? bs.reduce((a, b) => a + len(b), 0) / e : 1; };   // 상자 길이에 비해 읽은 글자 비율
   const hangul = bs => bs.reduce((a, b) => a + (b.text.match(/[가-힣]/g) || []).length, 0);
   let best = score(boxes);
-  const tryOthers = best < 0.85 || (model === 'korean' && hangul(boxes) < 15) || (model !== 'korean' && best < 0.9);
+  const tryOthers = avg(boxes) < 0.85 || cover(boxes) < 0.6 || (model === 'korean' && hangul(boxes) < 15);
   if (tryOthers) {
     const order = { korean: ['multi', 'latin'], latin: ['multi', 'korean'], multi: ['latin', 'korean'] }[model] || [];
     for (const m of order) {
-      if (best >= 0.92) break;
       setSt(T('retry'), 0.62);
       try {
         await OCR.init(x => setSt(ocrMsg(x), 0.62), m);
         const b2 = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.62 + 0.1 * i / n), m, boxes.boxes);
+        b2.boxes = boxes.boxes;
         const s2 = score(b2);
-        if (s2 > best + 0.02) { boxes = b2; best = s2; model = m; }
+        if (s2 > best * 1.05) { boxes = b2; best = s2; model = m; }
+        if (avg(boxes) >= 0.9 && cover(boxes) >= 0.75) break;   // 충분히 잘 읽혔으면 그만
       } catch (e) { console.warn('모델 실패', m, e); }
     }
   }
