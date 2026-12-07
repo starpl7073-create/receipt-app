@@ -277,6 +277,17 @@ async function processFile(file) {
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
     checks = RP.validate(r);
+    // 문맥 모델과 규칙의 판단이 다르면 '확인 필요'로 (어느 쪽이 맞는지는 PC·사람이 확인)
+    try {
+      await LM.load('line_model.json?v=lm1');
+      const f = LM.fields(texts, RP.parseDate);
+      if (f) {
+        r.lm = { store: f.store || '', total: f.total ?? null, date: f.date || '' };
+        if (f.total != null && r.total != null && f.total !== r.total) checks.push(['warn', `합계 판단이 엇갈림: 규칙 ${r.total} / 문맥 모델 ${f.total}`, 'lmTotal', [r.total, f.total]]);
+        if (f.store && r.store && RP.sim(f.store, r.store) < 0.5) checks.push(['warn', `상호 판단이 엇갈림: 규칙 '${r.store}' / 문맥 모델 '${f.store}'`, 'lmStore', [r.store, f.store]]);
+        if (f.date && r.date && f.date !== r.date) checks.push(['warn', `날짜 판단이 엇갈림: 규칙 ${r.date} / 문맥 모델 ${f.date}`, 'lmDate', [r.date, f.date]]);
+      }
+    } catch (e) { console.warn('문맥 모델', e); }
   }
   r.ocr_model = model;
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';

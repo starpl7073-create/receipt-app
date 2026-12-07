@@ -67,7 +67,7 @@ const S = {
       noTotal: '합계 금액을 찾지 못함', noItems: '품목을 찾지 못함', sumOk: (a, b) => `품목 합계 ${a} = 합계 ${b}`, sumBad: (a, b) => `품목 합계 ${a} ≠ 합계 ${b}`,
       unitBad: n => `'${n}' 단가×수량 ≠ 금액`, supplyOk: '공급가액 + 부가세 = 합계', supplyBad: '공급가액 + 부가세 ≠ 합계',
       vatOk: '부가세 = 합계의 1/11', vatBad: (a, b) => `부가세 ${a}, 예상 ${b}`, bizOk: n => `사업자번호 ${n} 정상`, bizBad: n => `사업자번호 ${n} 체크섬 불일치`,
-      noBiz: '사업자번호 없음', noStore: '가맹점 이름 없음', noDate: '날짜 없음', future: d => `날짜 ${d} 가 미래`,
+      noBiz: '사업자번호 없음', lmTotal: (a, b) => `합계 판단이 엇갈림: 규칙 ${a} / 문맥 모델 ${b}`, lmStore: (a, b) => `상호 판단이 엇갈림: 규칙 '${a}' / 문맥 모델 '${b}'`, lmDate: (a, b) => `날짜 판단이 엇갈림: 규칙 ${a} / 문맥 모델 ${b}`, noStore: '가맹점 이름 없음', noDate: '날짜 없음', future: d => `날짜 ${d} 가 미래`,
     },
   },
   en: {
@@ -100,7 +100,7 @@ const S = {
       noTotal: 'Total not found', noItems: 'No items found', sumOk: (a, b) => `Items ${a} = total ${b}`, sumBad: (a, b) => `Items ${a} ≠ total ${b}`,
       unitBad: n => `'${n}' price × qty ≠ amount`, supplyOk: 'Net + tax = total', supplyBad: 'Net + tax ≠ total',
       vatOk: 'Tax = 1/11 of total', vatBad: (a, b) => `Tax ${a}, expected ${b}`, bizOk: n => `Business no. ${n} valid`, bizBad: n => `Business no. ${n} invalid`,
-      noBiz: 'No business number', noStore: 'No store name', noDate: 'No date', future: d => `Date ${d} is in the future`,
+      noBiz: 'No business number', lmTotal: (a, b) => `Total unclear: rules ${a} / context model ${b}`, lmStore: (a, b) => `Store unclear: rules '${a}' / context model '${b}'`, lmDate: (a, b) => `Date unclear: rules ${a} / context model ${b}`, noStore: 'No store name', noDate: 'No date', future: d => `Date ${d} is in the future`,
     },
   },
   ja: {
@@ -133,7 +133,7 @@ const S = {
       noTotal: '合計金額が見つかりません', noItems: '品目が見つかりません', sumOk: (a, b) => `品目合計 ${a} = 合計 ${b}`, sumBad: (a, b) => `品目合計 ${a} ≠ 合計 ${b}`,
       unitBad: n => `「${n}」単価×数量 ≠ 金額`, supplyOk: '税抜 + 税 = 合計', supplyBad: '税抜 + 税 ≠ 合計',
       vatOk: '税 = 合計の1/11', vatBad: (a, b) => `税 ${a}、予想 ${b}`, bizOk: n => `事業者番号 ${n} 正常`, bizBad: n => `事業者番号 ${n} 不一致`,
-      noBiz: '事業者番号なし', noStore: '店名なし', noDate: '日付なし', future: d => `日付 ${d} が未来です`,
+      noBiz: '事業者番号なし', lmTotal: (a, b) => `合計の判断が分かれました: ルール ${a} / 文脈モデル ${b}`, lmStore: (a, b) => `店名の判断が分かれました: ルール「${a}」/ 文脈モデル「${b}」`, lmDate: (a, b) => `日付の判断が分かれました: ルール ${a} / 文脈モデル ${b}`, noStore: '店名なし', noDate: '日付なし', future: d => `日付 ${d} が未来です`,
     },
   },
   zh: {
@@ -166,7 +166,7 @@ const S = {
       noTotal: '没有找到合计金额', noItems: '没有找到商品', sumOk: (a, b) => `商品合计 ${a} = 合计 ${b}`, sumBad: (a, b) => `商品合计 ${a} ≠ 合计 ${b}`,
       unitBad: n => `“${n}” 单价×数量 ≠ 金额`, supplyOk: '不含税金额 + 税 = 合计', supplyBad: '不含税金额 + 税 ≠ 合计',
       vatOk: '税 = 合计的1/11', vatBad: (a, b) => `税 ${a}，预计 ${b}`, bizOk: n => `营业执照号 ${n} 正常`, bizBad: n => `营业执照号 ${n} 校验不符`,
-      noBiz: '没有营业执照号', noStore: '没有商家名称', noDate: '没有日期', future: d => `日期 ${d} 在未来`,
+      noBiz: '没有营业执照号', lmTotal: (a, b) => `合计判断不一致: 规则 ${a} / 上下文模型 ${b}`, lmStore: (a, b) => `商家判断不一致: 规则“${a}” / 上下文模型“${b}”`, lmDate: (a, b) => `日期判断不一致: 规则 ${a} / 上下文模型 ${b}`, noStore: '没有商家名称', noDate: '没有日期', future: d => `日期 ${d} 在未来`,
     },
   },
   es: {
@@ -199,7 +199,7 @@ const S = {
       noTotal: 'No se encontró el total', noItems: 'No se encontraron artículos', sumOk: (a, b) => `Artículos ${a} = total ${b}`, sumBad: (a, b) => `Artículos ${a} ≠ total ${b}`,
       unitBad: n => `'${n}' precio × cantidad ≠ importe`, supplyOk: 'Base + impuesto = total', supplyBad: 'Base + impuesto ≠ total',
       vatOk: 'Impuesto = 1/11 del total', vatBad: (a, b) => `Impuesto ${a}, esperado ${b}`, bizOk: n => `N.º fiscal ${n} válido`, bizBad: n => `N.º fiscal ${n} no válido`,
-      noBiz: 'Sin número fiscal', noStore: 'Sin nombre de tienda', noDate: 'Sin fecha', future: d => `La fecha ${d} es futura`,
+      noBiz: 'Sin número fiscal', lmTotal: (a, b) => `Total dudoso: reglas ${a} / modelo de contexto ${b}`, lmStore: (a, b) => `Tienda dudosa: reglas '${a}' / modelo de contexto '${b}'`, lmDate: (a, b) => `Fecha dudosa: reglas ${a} / modelo de contexto ${b}`, noStore: 'Sin nombre de tienda', noDate: 'Sin fecha', future: d => `La fecha ${d} es futura`,
     },
   },
 };

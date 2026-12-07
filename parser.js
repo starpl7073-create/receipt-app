@@ -311,6 +311,6 @@ const RP = (() => {
     return Math.min(Math.max(a ? a.y1 : H * 0.22, 0), H * 0.4);
   }
 
-  return { groupRows, applyCorrections, parse, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
