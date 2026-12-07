@@ -30,7 +30,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #7fc8a9;outline-offse
 header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header h1{font-size:22px;margin:0;letter-spacing:-.02em}
 header .who{font-size:13px;color:#cfe6dc;text-align:right}
-header button{min-height:36px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
+header button{min-height:36px;margin-left:6px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
 main{max-width:560px;margin:0 auto;padding:16px}
 .shoot{display:grid;grid-template-columns:2fr 1fr;gap:10px}
 .shoot label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border-radius:16px;font-weight:700;font-size:18px;cursor:pointer;background:var(--g);color:#fff}
@@ -43,15 +43,15 @@ main{max-width:560px;margin:0 auto;padding:16px}
 .bar i{display:block;height:100%;width:0;background:#2f8f6f;transition:width .2s}
 </style>
 <header>
-  <h1>영수증</h1>
-  <div class="who"><span id="who">찍고 → 원드라이브로 보내기</span><button id="btnSetup" type="button" hidden>설정</button></div>
+  <h1 data-i18n="app">영수증</h1>
+  <div class="who"><span id="who">찍고 → 원드라이브로 보내기</span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
 </header>
 <main>
   <div class="shoot">
-    <label>📷 영수증 찍기<input id="cam" type="file" accept="image/*" capture="environment"></label>
-    <label class="alt">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
+    <label data-i18n="shoot">📷 영수증 찍기<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <label class="alt" data-i18n="lib">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
   </div>
-  <label class="dictbtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
+  <label class="dictbtn" data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
   <p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p>
   <div class="bar"><i id="pg"></i></div>
 
@@ -116,12 +116,12 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .sv{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .sa{grid-column:2/4;font-size:12px;color:var(--mute)}
 </style>
-  <section class="hist"><h3>카테고리별 지출 <small>이 폰에서 찍은 영수증</small></h3>
-    <div class="statbox"><div class="stathead"><button type="button" id="statPrev" aria-label="이전 달">‹</button>
-      <div><b id="statMonth"></b><small id="statTotal"></small></div><button type="button" id="statNext" aria-label="다음 달">›</button></div>
-      <div class="seg tabs" id="kindTabs"><button type="button" data-k="전체" class="on">전체</button><button type="button" data-k="법인">법인</button><button type="button" data-k="개인">개인</button><button type="button" data-k="미분류">미분류</button></div>
+  <section class="hist"><h3><span data-i18n="statsTitle">카테고리별 지출</span> <small data-i18n="statsSub">이 폰에서 찍은 영수증</small></h3>
+    <div class="statbox"><div class="stathead"><button type="button" id="statPrev" aria-label="이전 달" data-i18n-aria="prev">‹</button>
+      <div><b id="statMonth"></b><small id="statTotal"></small></div><button type="button" id="statNext" aria-label="다음 달" data-i18n-aria="next">›</button></div>
+      <div class="seg tabs" id="kindTabs"><button type="button" data-k="전체" class="on"></button><button type="button" data-k="법인"></button><button type="button" data-k="개인"></button><button type="button" data-k="미분류"></button></div>
       <div id="stats"></div></div></section>
-  <section class="hist"><h3>최근 영수증 <small id="qinfo"></small></h3><div id="hist"><p class="empty">아직 찍은 영수증이 없어요.</p></div></section>
+  <section class="hist"><h3><span data-i18n="recent">최근 영수증</span> <small id="qinfo"></small></h3><div id="hist"></div></section>
 
 <style>
 dialog{border:0;border-radius:16px;padding:20px;max-width:520px;width:calc(100% - 24px);background:var(--card);color:var(--ink)}
@@ -135,23 +135,40 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 .msg{font-size:14px;margin-top:10px;min-height:1.4em}
 </style>
   <dialog id="setup">
-    <h2>설정</h2>
-    <p>원드라이브 수신함에 자동으로 올리려면 한 번만 설정하면 돼요. 이 정보는 이 폰에만 저장돼요.</p>
-    <label for="shareUrl">수신함 공유 링크</label>
+    <h2 data-i18n="setup">설정</h2>
+    <p data-i18n="setupDesc">원드라이브 수신함에 자동으로 올리려면 한 번만 설정하면 돼요. 이 정보는 이 폰에만 저장돼요.</p>
+    <label for="shareUrl" data-i18n="shareUrl">수신함 공유 링크</label>
     <input id="shareUrl" placeholder="https://1drv.ms/f/…">
     <div class="acts">
-      <button class="pri" id="btnLogin" type="button">마이크로소프트 로그인</button>
-      <button id="btnSave" type="button">링크 저장·확인</button>
-      <button id="btnClose" type="button">닫기</button>
+      <button class="pri" id="btnLogin" type="button" data-i18n="login">마이크로소프트 로그인</button>
+      <button id="btnSave" type="button" data-i18n="saveLink">링크 저장·확인</button>
+      <button id="btnClose" type="button" data-i18n="close">닫기</button>
     </div>
     <div class="msg" id="setupMsg"></div>
+  </dialog>
+
+<style>
+.langs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.langs button{font-size:17px}
+.langs button.on{background:var(--g);color:#fff;border-color:var(--g);font-weight:700}
+#curIn{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;color:var(--ink)}
+.conv{display:block;font-size:13px;color:var(--mute);font-weight:400;text-align:right}
+</style>
+  <dialog id="langDlg">
+    <h2 data-i18n="pickLang">언어를 골라 주세요</h2>
+    <div class="langs" id="langList"></div>
+    <label for="curIn" data-i18n="curLabel">내 통화</label>
+    <select id="curIn"></select>
+    <p data-i18n="curHint">다른 나라 영수증은 이 통화로 환산해서 합계를 보여 줘요.</p>
+    <div class="acts"><button class="pri" id="btnLangOk" type="button" data-i18n="start">시작하기</button></div>
   </dialog>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-<script src="parser.js?v=e950c71"></script>
-<script src="categories.js?v=e950c71"></script>
-<script src="ocr.js?v=e950c71"></script>
-<script src="app.js?v=e950c71"></script>
+<script src="i18n.js?v=i18n1"></script>
+<script src="parser.js?v=i18n1"></script>
+<script src="categories.js?v=i18n1"></script>
+<script src="ocr.js?v=i18n1"></script>
+<script src="app.js?v=i18n1"></script>
 </body>
 </html>

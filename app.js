@@ -12,6 +12,19 @@ const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
+const T = (k, ...a) => I18N.t(k, ...a);
+const ocrMsg = m => String(m).replace('검출 모델', T('detModel')).replace('한국어 모델', T('recModel')).replace('모델 준비 중…', T('modelPrep'));
+const upLabel = u => ({ uploaded: T('uploaded'), sent: T('sent'), waiting: T('waiting'), '업로드됨': T('uploaded'), '보냄': T('sent'), '대기 중': T('waiting') }[u] || u || '');
+const isWaiting = u => u === 'waiting' || u === '대기 중';
+// 영수증 통화 금액 + (내 통화와 다르면) 환산 금액
+function moneyHtml(n, c, big) {
+  c = c || 'KRW';
+  if (n == null) return '–';
+  const main = esc(I18N.money(n, c));
+  if (c === I18N.cur) return main;
+  const v = I18N.convert(n, c);
+  return v == null ? main : `${main}<span class="conv">${esc(T('approx'))} ${esc(I18N.money(v, I18N.cur))}${big && I18N.fxDay() ? ' · ' + esc(T('fxNote', I18N.fxDay())) : ''}</span>`;
+}
 const setSt = (t, p) => { $('st').textContent = t; if (p != null) $('pg').style.width = Math.round(p * 100) + '%'; };
 
 // ===== 로그인 (PKCE) =====
@@ -107,7 +120,7 @@ async function flush() {
     }
   } finally { flushing = false; showQueue(); }
 }
-async function showQueue() { const n = (await qAll()).length; $('qinfo').textContent = n ? `업로드 대기 ${n}장` : ''; }
+async function showQueue() { const n = (await qAll()).length; $('qinfo').textContent = n ? T('queue', n) : ''; }
 
 // ===== B: 아이폰 공유 버튼으로 원드라이브에 보내기 (등록 없이) =====
 function shareFiles(x) {
@@ -124,9 +137,9 @@ async function shareItem(x) {   // 반드시 버튼 클릭 직후 호출 (아이
     return;
   }
   try {
-    await navigator.share({ files, title: '영수증' });
-    await qDel(x.id); markUploaded(x.id, true, '', '보냄'); showQueue();
-  } catch (e) { if (e.name !== 'AbortError') setSt('보내기 실패: ' + e.message); }
+    await navigator.share({ files, title: T('app') });
+    await qDel(x.id); markUploaded(x.id, true, '', 'sent'); showQueue();
+  } catch (e) { if (e.name !== 'AbortError') setSt(T('shareFail', e.message)); }
 }
 let lastItem = null;
 const ready = {};   // 기록 목록에서 '보내기' 누를 때 미리 불러 둔 항목
@@ -136,10 +149,9 @@ function hist() { return ls.get('hist', []); }
 function addHist(h) { const a = hist(); a.unshift(h); ls.set('hist', a.slice(0, 100)); drawHist(); }
 function markUploaded(id, ok, err, label) {
   const a = hist(); const h = a.find(x => x.id === id);
-  if (h) { h.up = ok ? (label || '업로드됨') : '대기 중'; h.err = err || ''; ls.set('hist', a); drawHist(); }
+  if (h) { h.up = ok ? (label || 'uploaded') : 'waiting'; h.err = err || ''; ls.set('hist', a); drawHist(); }
   const n = $('upNote');
-  if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === '보냄' ? '✓ 공유로 보냈어요. 원드라이브 → 영수증_수신함을 골랐다면 PC가 켜질 때 저장돼요.' : '✓ 원드라이브 수신함에 올렸어요. PC가 켜지면 저장·학습돼요.')
-    : `자동 업로드 대기 중 (${err || '연결 확인'}) · 아래 버튼으로 바로 보낼 수도 있어요`;
+  if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === 'sent' ? T('upSent') : T('upUploaded')) : T('upWait', err);
 }
 // ===== 카테고리별 지출 (이 폰에서 찍은 영수증 기준) =====
 let statMonth = new Date().toISOString().slice(0, 7), statKind = '전체';
@@ -147,18 +159,22 @@ function drawStats() {
   const a = hist().filter(h => (h.date || '').slice(0, 7) === statMonth && h.total && (statKind === '전체' || (h.kind || '미분류') === statKind));
   document.querySelectorAll('#kindTabs button').forEach(b => b.classList.toggle('on', b.dataset.k === statKind));
   const sum = {};
+  let skipped = 0;
   for (const h of a) {
+    const tot = I18N.convert(h.total, h.cur || 'KRW');   // 영수증 통화 -> 내 통화
+    if (tot == null) { skipped++; continue; }
     const cats = h.cats && Object.keys(h.cats).length ? h.cats : { [h.cat || CAT.storeCategory(h.store)[0] || '기타']: h.total };   // 예전 기록은 가게 이름으로 추정
     const base = Object.values(cats).reduce((x, y) => x + y, 0) || 1;
-    for (const [c, v] of Object.entries(cats)) sum[c] = (sum[c] || 0) + Math.round(h.total * v / base);   // 할인 등은 비율로 나눔
+    for (const [c, v] of Object.entries(cats)) sum[c] = (sum[c] || 0) + tot * v / base;   // 할인 등은 비율로 나눔
   }
   const rows = Object.entries(sum).sort((x, y) => y[1] - x[1]), tot = rows.reduce((x, y) => x + y[1], 0);
-  $('statMonth').textContent = statMonth.replace('-', '년 ') + '월';
-  $('statTotal').textContent = tot ? RP.fmt(tot) + '원 · ' + a.length + '건' : '';
-  $('stats').innerHTML = rows.length ? rows.map(([c, v]) => `<div class="srow"><span class="sc">${esc(c)}</span>
+  $('statMonth').textContent = I18N.monthLabel(statMonth);
+  $('statTotal').textContent = tot ? I18N.money(tot, I18N.cur) + ' · ' + T('count', a.length - skipped) : '';
+  document.querySelectorAll('#kindTabs button').forEach(b => b.textContent = I18N.kindName(b.dataset.k));
+  $('stats').innerHTML = rows.length ? rows.map(([c, v]) => `<div class="srow"><span class="sc">${esc(I18N.catName(c))}</span>
       <span class="sb"><i style="width:${Math.max(2, Math.round(100 * v / rows[0][1]))}%"></i></span>
-      <span class="sv">${esc(RP.fmt(v))}원</span><span class="sa">${esc(CAT.ACCOUNT_MAP[c] || '')}</span></div>`).join('')
-    : '<p class="empty">이 달에 찍은 영수증이 없어요.</p>';
+      <span class="sv">${esc(I18N.money(v, I18N.cur))}</span><span class="sa">${I18N.lang === 'ko' ? esc(CAT.ACCOUNT_MAP[c] || '') : ''}</span></div>`).join('')
+    : `<p class="empty">${esc(T('monthEmpty'))}</p>`;
 }
 $('kindTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { statKind = b.dataset.k; drawStats(); } });
 $('statPrev').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() - 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
@@ -166,10 +182,10 @@ $('statNext').addEventListener('click', () => { const d = new Date(statMonth + '
 function drawHist() {
   drawStats();
   const a = hist();
-  $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || '가맹점?')}</span><span class="t">${h.total == null ? '–' : esc(RP.fmt(h.total)) + '원'}</span>
-    <span class="m">${esc(h.date || '날짜?')} · ${esc(h.cat || '분류 전')}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(h.kind) + ')' : '') : ''} · ${h.status === '통과' ? '✓ 통과' : '⚠ 검증필요'} · ${esc(h.up || '')}</span>
-    ${h.up === '대기 중' ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? '지금 보내기' : '원드라이브로 보내기'}</button>` : ''}</div>`).join('')
-    : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
+  $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
+    <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(I18N.kindName(h.kind)) + ')' : '') : ''} · ${h.status === '통과' ? T('pass') : T('needCheck')} · ${esc(upLabel(h.up))}</span>
+    ${isWaiting(h.up) ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? T('sendNow') : T('send')}</button>` : ''}</div>`).join('')
+    : `<p class="empty">${esc(T('empty'))}</p>`;
 }
 
 $('hist').addEventListener('click', async e => {
@@ -177,8 +193,8 @@ $('hist').addEventListener('click', async e => {
   const id = b.dataset.id;
   if (ready[id]) { const x = ready[id]; delete ready[id]; return shareItem(x); }
   const x = (await qAll()).find(q => q.id === id);   // 첫 번째 탭: 불러오기, 두 번째 탭: 공유 (아이폰 제약)
-  if (!x) { b.textContent = '이미 보냈어요'; return; }
-  ready[id] = x; b.textContent = '지금 보내기';
+  if (!x) { b.textContent = T('alreadySent'); return; }
+  ready[id] = x; b.textContent = T('sendNow');
 });
 
 // ===== 인식 =====
@@ -186,7 +202,7 @@ async function loadBitmap(file) {
   try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
   catch (e) {
     const url = URL.createObjectURL(file), im = new Image();
-    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('사진을 열 수 없어요')); im.src = url; });
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error(T('badPhoto'))); im.src = url; });
     return im;
   }
 }
@@ -211,18 +227,19 @@ async function headerCands(canvas, boxes) {   // 큰 글씨 상호: 머리 부�
 }
 async function processFile(file) {
   const t0 = performance.now();
-  setSt('인식 엔진 준비 중…', 0.02);
-  await OCR.init(m => setSt(m, 0.05));
+  setSt(T('engine'), 0.02);
+  await OCR.init(m => setSt(ocrMsg(m), 0.05));
   const bmp = await loadBitmap(file);
   const canvas = scaled(bmp, 2000);
-  setSt('글자 찾는 중…', 0.1);
-  const boxes = await OCR.read(canvas, (i, n) => setSt(`글자 읽는 중 ${i}/${n}`, 0.1 + 0.6 * i / n));
+  setSt(T('finding'), 0.1);
+  const boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.6 * i / n));
   const lines = RP.groupRows(boxes);
   const dict = ls.get('dict', { stores: {}, corrections: {} });
   const ocrText = lines.map(l => l.text).join('\n');
   const fixed = RP.applyCorrections(ocrText, dict.corrections);
   const r = RP.parse(fixed);
-  setSt('가게 이름 찾는 중…', 0.75);
+  r.currency = r.currency || 'KRW';   // 지금 폰 인식은 한국 영수증 기준 (해외 영수증 해석은 다음 단계)
+  setSt(T('findStore'), 0.75);
   const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes), dict.stores);
   r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
   CAT.classify(r, dict.cats || {});
@@ -235,29 +252,29 @@ async function processFile(file) {
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
   await qPut({ id, blob, json });
   lastItem = { id, blob, json };
-  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, status, up: '대기 중', cat: r.category, cats: r.catTotals, card: r.card.label, kind: r.card.kind });
+  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, kind: r.card.kind });
   drawResult(r, checks, status, ocrText, json.ms);
-  setSt(`완료 · ${(json.ms / 1000).toFixed(1)}초`, 1);
+  setSt(T('done', (json.ms / 1000).toFixed(1)), 1);
   flush();
 }
 function drawResult(r, checks, status, ocrText, ms) {
-  const ok = status === '통과';
+  const ok = status === '통과', cur = r.currency || 'KRW';
   $('result').innerHTML = `<div class="slip">
-    <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? '✓ 통과' : '⚠ 검증필요 · PC에서 다시 확인해요'}</span>
-    <input class="storeIn" id="storeIn" value="${esc(r.store)}" placeholder="가맹점 이름 (눌러서 고치기)" aria-label="가맹점 이름">
-    <div class="fixNote" id="fixNote">이름이 틀리면 눌러서 고치세요. 다음부터 자동으로 맞춰요.</div>
-    <div class="catline"><select id="catIn" aria-label="카테고리">${CAT.CATEGORIES.map(c => `<option${c === r.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <span class="acct" id="acct">회사 경비: ${esc(r.account || '')}</span></div>
-    <div class="cardline"><span class="cl">카드 ${esc(r.card && r.card.label || '모름')}</span>
-      ${r.card && r.card.tail ? `<span class="seg" id="kindSeg">${['법인', '개인', '미분류'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${k}</button>`).join('')}</span>` : '<span class="acct">끝자리가 안 보여요 · 결제 문자와 합쳐지면 채워져요</span>'}</div>
-    <div class="meta">${esc(r.date || '날짜?')} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
-    <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(it.category)}</span>` : ''}</td><td class="q">${it.unit ? esc(RP.fmt(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(RP.fmt(it.amount))}</td></tr>`).join('') || '<tr><td class="empty">품목을 못 찾았어요</td></tr>'}</table>
-    ${r.discount ? `<div class="meta">할인 -${esc(RP.fmt(r.discount))}</div>` : ''}
-    <div class="total"><span>합계</span><b>${esc(RP.fmt(r.total))}원</b></div>
-    <ul class="checks">${checks.map(([t, m]) => `<li class="${t}">${esc(m)}</li>`).join('')}</ul>
-    <button type="button" class="sharebtn" id="btnShare">원드라이브로 보내기</button>
-    <div class="up" id="upNote">${ls.get('tok', null) ? '원드라이브 수신함으로 자동으로 올리는 중…' : '위 버튼 → 원드라이브 → 영수증_수신함을 고르면 보내져요'}</div>
-    <details class="raw"><summary>읽은 글자 원문 보기</summary><pre>${esc(ocrText)}</pre></details>
+    <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? T('badgeOk') : T('badgeBad')}</span>
+    <input class="storeIn" id="storeIn" value="${esc(r.store)}" placeholder="${esc(T('storePh'))}" aria-label="${esc(T('storePh'))}">
+    <div class="fixNote" id="fixNote">${esc(T('fixNote'))}</div>
+    <div class="catline"><select id="catIn" aria-label="${esc(T('category'))}">${CAT.CATEGORIES.map(c => `<option value="${esc(c)}"${c === r.category ? ' selected' : ''}>${esc(I18N.catName(c))}</option>`).join('')}</select>
+      <span class="acct" id="acct">${I18N.lang === 'ko' ? esc(T('account', r.account || '')) : ''}</span></div>
+    <div class="cardline"><span class="cl">${esc(T('card', r.card && r.card.label || T('unknown')))}</span>
+      ${r.card && r.card.tail ? `<span class="seg" id="kindSeg">${['법인', '개인', '미분류'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span>` : `<span class="acct">${esc(T('noTail'))}</span>`}</div>
+    <div class="meta">${esc(r.date || T('noDate'))} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
+    <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(I18N.catName(it.category))}</span>` : ''}</td><td class="q">${it.unit ? esc(I18N.num(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(I18N.money(it.amount, cur))}</td></tr>`).join('') || `<tr><td class="empty">${esc(T('noItems'))}</td></tr>`}</table>
+    ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
+    <div class="total"><span>${esc(T('total'))}</span><b>${moneyHtml(r.total, cur, true)}</b></div>
+    <ul class="checks">${checks.map(([t, m, code, args]) => `<li class="${t}">${esc(I18N.chk(code, (args || []).map(v => typeof v === 'number' ? I18N.num(v) : v), m))}</li>`).join('')}</ul>
+    <button type="button" class="sharebtn" id="btnShare">${esc(T('send'))}</button>
+    <div class="up" id="upNote">${ls.get('tok', null) ? esc(T('upAuto')) : esc(T('upShare'))}</div>
+    <details class="raw"><summary>${esc(T('raw'))}</summary><pre>${esc(ocrText)}</pre></details>
   </div>`;
 }
 
@@ -289,7 +306,7 @@ $('result').addEventListener('change', async e => {
   lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), store: nv };
   await qPut(lastItem);
   const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; ls.set('hist', a); drawHist(); }
-  $('fixNote').textContent = '✓ 기억했어요. 다음부터 이 가게는 자동으로 맞춰요.';
+  $('fixNote').textContent = T('fixDone');
 });
 // 카테고리 고치기 -> 이 가게는 다음부터 이 카테고리 + PC에도 '사람이 확인한 값'으로 보냄
 $('result').addEventListener('change', async e => {
@@ -304,7 +321,7 @@ $('result').addEventListener('change', async e => {
   await qPut(lastItem);
   const a = hist(); const h = a.find(x => x.id === lastItem.id);
   if (h) { h.cat = nv; h.cats = { [nv]: +h.total || 0 }; ls.set('hist', a); drawHist(); }
-  $('acct').textContent = '회사 경비: ' + r.account + ' · ✓ 기억했어요';
+  $('acct').textContent = (I18N.lang === 'ko' ? T('account', r.account) + ' · ' : '') + T('remembered');
 });
 // PC가 배운 사전(_사전.json) 불러오기
 $('dictFile').addEventListener('change', async e => {
@@ -316,14 +333,14 @@ $('dictFile').addEventListener('change', async e => {
     dict.corrections = { ...(dict.corrections || {}), ...(j.corrections || {}) };
     dict.cats = { ...(dict.cats || {}), ...(j.categories || {}) };
     ls.set('dict', dict);
-    setSt(`사전을 불러왔어요 · 가게 ${Object.keys(dict.stores).length}곳, 교정 ${Object.keys(dict.corrections).length}개`);
-  } catch (err) { setSt('사전 파일을 읽지 못했어요: ' + err.message); }
+    setSt(T('dictLoaded', Object.keys(dict.stores).length, Object.keys(dict.corrections).length));
+  } catch (err) { setSt(T('dictFail', err.message)); }
   e.target.value = '';
 });
 
 async function runFiles(files) {
   $('cam').disabled = $('lib').disabled = true;
-  try { for (const f of files) { try { await processFile(f); } catch (e) { setSt('실패: ' + e.message, 0); console.error(e); } } }
+  try { for (const f of files) { try { await processFile(f); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); } } }
   finally { $('cam').disabled = $('lib').disabled = false; $('cam').value = $('lib').value = ''; }
 }
 $('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
@@ -336,19 +353,58 @@ $('btnClose').addEventListener('click', () => $('setup').close());
 $('btnLogin').addEventListener('click', () => { ls.set('shareUrl', $('shareUrl').value.trim()); login(); });
 $('btnSave').addEventListener('click', async () => {
   ls.set('shareUrl', $('shareUrl').value.trim()); ls.set('target', null);
-  $('setupMsg').textContent = '확인 중…';
-  try { const t = await resolveShare(ls.get('shareUrl', '')); $('setupMsg').textContent = `연결됨: ${t.name}`; await syncDict(); flush(); refreshWho(); }
+  $('setupMsg').textContent = T('checking');
+  try { const t = await resolveShare(ls.get('shareUrl', '')); $('setupMsg').textContent = T('connected', t.name); await syncDict(); flush(); refreshWho(); }
   catch (e) { $('setupMsg').textContent = e.message; }
 });
 async function refreshWho() {
   const tok = await accessToken();
-  if (!tok) { $('who').textContent = '찍고 → 원드라이브로 보내기'; return; }
-  try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? ' · 수신함 연결됨' : ' · 수신함 미설정'); }
-  catch (e) { $('who').textContent = '로그인 필요'; }
+  if (!tok) { $('who').textContent = T('tagline'); return; }
+  try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? T('inboxOn') : T('inboxOff')); }
+  catch (e) { $('who').textContent = T('needLogin'); }
 }
 window.addEventListener('online', flush);
 
+// ===== 언어·통화 =====
+function drawLangDlg(sel) {
+  $('langList').innerHTML = Object.entries(I18N.LANGS).map(([k, v]) => `<button type="button" data-l="${k}" class="${k === sel ? 'on' : ''}" lang="${k}">${esc(v)}</button>`).join('');
+  const cur = $('curIn').value || I18N.cur;
+  const dn = (() => { try { return new Intl.DisplayNames([I18N.lang], { type: 'currency' }); } catch (e) { return null; } })();
+  const list = [...new Set([cur, ...I18N.CURRENCIES])];
+  $('curIn').innerHTML = list.map(c => `<option value="${c}"${c === cur ? ' selected' : ''}>${c} · ${esc(dn ? dn.of(c) : c)}</option>`).join('');
+}
+let pickLang = I18N.lang;
+function openLang(first) {
+  pickLang = I18N.lang; $('curIn').value = '';
+  drawLangDlg(pickLang); $('curIn').value = I18N.cur;
+  $('btnLangOk').textContent = first ? I18N.t('start') : I18N.t('save');
+  $('langDlg').showModal();
+}
+$('langList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const wasGuess = $('curIn').value === I18N.guessCur(pickLang);
+  pickLang = b.dataset.l;
+  I18N.setPrefs(pickLang, $('curIn').value);   // 고르는 즉시 그 언어로 보여 줌
+  if (wasGuess && !localStorage.getItem('curPicked')) $('curIn').value = I18N.guessCur(pickLang);
+  drawLangDlg(pickLang);
+});
+$('curIn').addEventListener('change', () => { try { localStorage.setItem('curPicked', '1'); } catch (e) {} });
+$('btnLangOk').addEventListener('click', async () => {
+  I18N.setPrefs(pickLang, $('curIn').value);
+  $('langDlg').close();
+  await I18N.loadFx(); drawHist();
+});
+$('btnLang').addEventListener('click', () => openLang(false));
+document.addEventListener('i18n', () => {
+  $('langCur').textContent = I18N.lang.toUpperCase() + ' · ' + I18N.cur;
+  drawHist(); showQueue(); refreshWho();
+  if (lastItem) drawResult(lastItem.json.result, lastItem.json.checks, lastItem.json.status, lastItem.json.ocr_text, lastItem.json.ms);
+});
+
 (async () => {
+  I18N.apply(); setSt(T('firstModel'));
+  if (!I18N.isSet()) openLang(true);
+  I18N.loadFx().then(drawHist);
   drawHist(); showQueue();
   await handleRedirect();
   await refreshWho();
@@ -356,6 +412,6 @@ window.addEventListener('online', flush);
     if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
     syncDict(); flush();
   }
-  OCR.init(m => setSt(m)).then(() => setSt('준비됐어요. 영수증을 찍어 주세요.', 0)).catch(e => setSt('모델 준비 실패: ' + e.message));
+  OCR.init(m => setSt(ocrMsg(m))).then(() => setSt(T('ready'), 0)).catch(e => setSt(T('modelFail', e.message)));
 })();
 }

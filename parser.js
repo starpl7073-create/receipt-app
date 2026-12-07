@@ -175,23 +175,23 @@ const RP = (() => {
   const fmt = n => n == null || isNaN(n) ? '–' : Number(n).toLocaleString('ko-KR');
   function validate(r) {
     const c = [], s = r.items.reduce((a, it) => a + (+it.amount || 0), 0);
-    if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함']);
-    else if (!r.items.length) c.push(['bad', '품목을 찾지 못함']);
+    if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
+    else if (!r.items.length) c.push(['bad', '품목을 찾지 못함', 'noItems']);
     else {
       const net = s - (+r.discount || 0);
-      c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`]);
+      c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`, 'sumOk', [net, r.total]] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`, 'sumBad', [net, r.total]]);
     }
-    for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`]);
+    for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`, 'unitBad', [it.name]]);
     if (r.supply != null && r.vat != null && r.total != null)
-      c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계'] : ['warn', '공급가액 + 부가세 ≠ 합계']);
+      c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계', 'supplyOk'] : ['warn', '공급가액 + 부가세 ≠ 합계', 'supplyBad']);
     if (r.vat != null && r.total && !r.taxFree) {
       const e = Math.round(r.total / 11);
-      c.push(Math.abs(e - r.vat) <= 2 ? ['ok', '부가세 = 합계의 1/11'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`]);
+      c.push(Math.abs(e - r.vat) <= 2 ? ['ok', '부가세 = 합계의 1/11', 'vatOk'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`, 'vatBad', [r.vat, e]]);
     }
-    c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`]) : ['warn', '사업자번호 없음']);
-    if (!r.store) c.push(['warn', '가맹점 이름 없음']);
-    if (!r.date) c.push(['warn', '날짜 없음']);
-    else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`]); }
+    c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`, 'bizOk', [r.bizNo]] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`, 'bizBad', [r.bizNo]]) : ['warn', '사업자번호 없음', 'noBiz']);
+    if (!r.store) c.push(['warn', '가맹점 이름 없음', 'noStore']);
+    if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
+    else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
     return c;
   }
 

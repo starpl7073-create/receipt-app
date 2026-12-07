@@ -4,3 +4,9 @@
 
 - 인식 모델: PaddleOCR PP-OCRv5 (Apache-2.0), ONNX 변환본 snowfluke/ppu-paddle-ocr-models
 - 실행: onnxruntime-web (WASM)
+
+## 언어·통화
+
+- 처음 열 때 언어(한국어, English, 日本語, 中文, Español)와 내 통화를 고릅니다. 통화는 폰 지역으로 미리 골라 둡니다.
+- 영수증 금액은 영수증 통화로, 합계·통계는 내 통화로 환산해 보여 줍니다 (환율: open.er-api.com, 하루 한 번).
+- 문구는 `i18n.js` 에 있습니다. 언어를 더하려면 `S`, `CAT_NAMES`, `KIND_NAMES` 에 한 벌씩 추가합니다.
