@@ -40,8 +40,10 @@ const num = s => { const v = parseFloat(String(s).replace(/[\s,]/g, '')); return
 const pad = n => String(n).padStart(2, '0');
 const NODEC = ['JPY', 'VND', 'IDR', 'KRW', 'TWD', 'CLP'];
 
-function currencyOf(text) {
-  for (const [c, re] of CUR_MARKS) if (re.test(text)) return c;
+function currencyOf(text) {   // 가나가 있는 영수증은 일본 (합계 '合计'·$ 를 잘못 읽어 중국·미국으로 잡던 문제)
+  const kana = count(text, /[ぁ-んァ-ヶ]/g) >= 3;
+  for (const [c, re] of CUR_MARKS) if (re.test(text)) return kana && (c === 'CNY' || c === 'USD') ? 'JPY' : c;
+  if (kana) return 'JPY';
   for (const [c, re] of COUNTRY_HINT) if (re.test(text)) return c;
   return '';
 }
