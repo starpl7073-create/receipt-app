@@ -25,7 +25,8 @@ function moneyHtml(n, c, big) {
   const v = I18N.convert(n, c);
   return v == null ? main : `${main}<span class="conv">${esc(T('approx'))} ${esc(I18N.money(v, I18N.cur))}${big && I18N.fxDay() ? ' · ' + esc(T('fxNote', I18N.fxDay())) : ''}</span>`;
 }
-const setSt = (t, p) => { $('st').textContent = t; if (p != null) $('pg').style.width = Math.round(p * 100) + '%'; };
+let batchTag = '';   // 여러 장일 때 '2/5 · ' 표시
+const setSt = (t, p) => { $('st').textContent = batchTag + t; if (p != null) $('pg').style.width = Math.round(p * 100) + '%'; };
 
 // ===== 로그인 (PKCE) =====
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -386,8 +387,12 @@ $('dictFile').addEventListener('change', async e => {
 
 async function runFiles(files) {
   $('cam').disabled = $('lib').disabled = true;
-  try { for (const f of files) { try { await processFile(f); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); } } }
-  finally { $('cam').disabled = $('lib').disabled = false; $('cam').value = $('lib').value = ''; }
+  try {
+    for (let i = 0; i < files.length; i++) {   // 한 장씩 차례로 읽고, 장마다 따로 저장·업로드
+      batchTag = files.length > 1 ? `${i + 1}/${files.length} · ` : '';
+      try { await processFile(files[i]); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+    }
+  } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = false; $('cam').value = $('lib').value = ''; }
 }
 $('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
 $('lib').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
