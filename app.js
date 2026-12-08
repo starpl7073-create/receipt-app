@@ -267,6 +267,7 @@ async function processFile(file) {
   let r, checks;
   setSt(T('findStore'), 0.75);
   if (FP.isForeign(texts)) {   // 해외 영수증: 통화·날짜·품목을 나라 방식대로
+    await FP.loadBrands('brands.json?v=nsi1');   // 세계 체인 사전 (해외 영수증일 때만, 약 140KB)
     r = FP.parse(texts); r.store_src = r.store ? '해외' : '';
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});

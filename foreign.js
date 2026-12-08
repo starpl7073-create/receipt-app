@@ -135,11 +135,37 @@ function chain(lines) {
   return '';
 }
 const nrm = s => String(s || '').toLowerCase().replace(/[\s'’.\-・·]/g, '');
+// 세계 체인·브랜드 사전 (OpenStreetMap name-suggestion-index, BSD-3-Clause, 약 12,500개 이름): 해외 영수증일 때만 불러옴
+let BRANDS = null;
+async function loadBrands(url) { if (!BRANDS) try { BRANDS = await (await fetch(url)).json(); } catch (e) { BRANDS = {}; } }
+const bnrm = s => String(s || '').replace(/[\s'’`.\-·・,&!()/]/g, '').toLowerCase();
+const BRAND_SKIP = /tel|電話|fax|\d{2,4}-\d{2,4}-\d{3,4}|[都道府県市区町村]\S*\d|番地|丁目|stra(ss|ß)e|\bstr\.|\bvia\b|avenue|street|road|www\.|@/i;
+function brand(lines) {   // 머리 10줄에서 사전에 있는 브랜드 이름 찾기 (로마자는 낱말 단위, 한중일·한글은 글자 묶음 안에서)
+  if (!BRANDS) return null;
+  for (let li = 0; li < Math.min(10, lines.length); li++) {
+    const l = lines[li];
+    if (BRAND_SKIP.test(l)) continue;
+    const w = l.split(/[^A-Za-z0-9'’&.\-À-ÿ]+/).filter(Boolean);
+    for (let n = Math.min(4, w.length); n >= 1; n--) for (let i = 0; i + n <= w.length; i++) {
+      const k = bnrm(w.slice(i, i + n).join('')); if (k.length >= 4 && BRANDS[k]) return [BRANDS[k], li];
+    }
+    for (const run of l.match(/[぀-ヿ一-龥가-힣ー・]{2,}/g) || []) {
+      const r = bnrm(run);
+      for (let len = Math.min(r.length, 12); len >= 2; len--) for (let i = 0; i + len <= r.length; i++) {
+        if (len === 2 && r.length !== 2) continue;
+        const k = r.substr(i, len); if (BRANDS[k]) return [BRANDS[k], li];
+      }
+    }
+  }
+  return null;
+}
 const LATIN_NAME = /^[A-Za-z][A-Za-z&'.]+(?:\s+[A-Za-z&'.]+){0,3}$/;
 function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (THE TRADING POST / AT WHISTLER)
   let s = store1(lines);
   const c = chain(lines);
   if (c && !(s && nrm(s).includes(nrm(c)))) return c;
+  const b = brand(lines);
+  if (b && !(s && (bnrm(s).includes(bnrm(b[0])) || bnrm(b[0]).includes(bnrm(s))))) return b[0];
   // 일본·중국 영수증: 첫 줄이 한자 잡티/로고이고 바로 아래 줄이 로마자 상호면 로마자 상호 (RUSUTSU RESORT, KiTa Curry)
   if (s && !/[A-Za-z]/.test(s) && count(s, /[一-龥ぁ-ヿ]/g) <= 4) {
     const i = lines.slice(0, 6).findIndex(l => l.includes(s));
@@ -279,6 +305,6 @@ function validate(r) {
   return c;
 }
 
-return { isForeign, parse, validate, currencyOf };
+return { isForeign, parse, validate, currencyOf, loadBrands };
 })();
 if (typeof module !== 'undefined') module.exports = FP;

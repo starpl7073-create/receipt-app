@@ -4,6 +4,7 @@
 
 - 인식 모델: PaddleOCR PP-OCRv5 (Apache-2.0), ONNX 변환본 snowfluke/ppu-paddle-ocr-models
 - 실행: onnxruntime-web (WASM)
+- 세계 체인·브랜드 사전 `brands.json`: name-suggestion-index 에서 상점·식당·호텔 브랜드 이름만 뽑음 (BSD 3-Clause, Copyright 2026, name-suggestion-index contributors). 해외 영수증 상호 찾기에 씀.
 
 ## 언어·통화
 
