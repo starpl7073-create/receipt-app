@@ -136,7 +136,7 @@ function chain(lines) {
 }
 const nrm = s => String(s || '').toLowerCase().replace(/[\s'’.\-・·]/g, '');
 // 세계 체인·브랜드 사전 (OpenStreetMap name-suggestion-index, BSD-3-Clause, 약 12,500개 이름): 해외 영수증일 때만 불러옴
-let BRANDS = null;
+let BRANDS = null, HIT = '';   // HIT: 이번 영수증 상호를 사전에서 찾았으면 그 항목 (사전 항목별 쓰인 횟수 기록용)
 async function loadBrands(url) { if (!BRANDS) try { BRANDS = await (await fetch(url)).json(); } catch (e) { BRANDS = {}; } }
 const bnrm = s => String(s || '').replace(/[\s'’`.\-·・,&!()/]/g, '').toLowerCase();
 const BRAND_SKIP = /tel|電話|fax|\d{2,4}-\d{2,4}-\d{3,4}|[都道府県市区町村]\S*\d|番地|丁目|stra(ss|ß)e|\bstr\.|\bvia\b|avenue|street|road|www\.|@/i;
@@ -163,9 +163,11 @@ const LATIN_NAME = /^[A-Za-z][A-Za-z&'.]+(?:\s+[A-Za-z&'.]+){0,3}$/;
 function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (THE TRADING POST / AT WHISTLER)
   let s = store1(lines);
   const c = chain(lines);
-  if (c && !(s && nrm(s).includes(nrm(c)))) return c;
+  HIT = '';
+  if (c && !(s && nrm(s).includes(nrm(c)))) { HIT = 'chain:' + c; return c; }
   const b = brand(lines);
-  if (b && !(s && (bnrm(s).includes(bnrm(b[0])) || bnrm(b[0]).includes(bnrm(s))))) return b[0];
+  const si = s ? lines.findIndex(l => l.includes(s)) : 99;   // 사전 브랜드는 고른 상호 줄 바로 아래까지만 (아래 품목 줄의 'Bento' 등 무시)
+  if (b && b[1] <= (si < 0 ? 99 : si + 1) && !(s && (bnrm(s).includes(bnrm(b[0])) || bnrm(b[0]).includes(bnrm(s))))) { HIT = 'brand:' + b[0]; return b[0]; }
   // 일본·중국 영수증: 첫 줄이 한자 잡티/로고이고 바로 아래 줄이 로마자 상호면 로마자 상호 (RUSUTSU RESORT, KiTa Curry)
   if (s && !/[A-Za-z]/.test(s) && count(s, /[一-龥ぁ-ヿ]/g) <= 4) {
     const i = lines.slice(0, 6).findIndex(l => l.includes(s));
@@ -198,6 +200,7 @@ function parse(rawLines) {
   const fixed = rawLines.map(fixOcr), cur = currencyOf(fixed.join('\n')) || 'USD';
   const lines = fixed.map(l => clean(l, NODEC.includes(cur))), text = lines.join('\n');
   const r = { store: store(lines), items: [], total: null, vat: null, discount: 0, currency: cur, taxId: '', foreign: true };
+  r.dict_hit = HIT;
   [r.date, r.time] = date(lines, cur);
   const tm = /\b(?:tin|rfc|vat\s*reg[^:]*|gst\s*reg[^:]*|abn)\s*[:#]?\s*([\dA-Z\-]{9,})/i.exec(text);
   if (tm) r.taxId = tm[1];
@@ -299,7 +302,7 @@ function validate(r) {
     const ok = Math.abs(s - r.total) < 0.015 || (r.vat != null && Math.abs(s + r.vat - r.total) < 0.015);
     c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
   }
-  if (!r.store) c.push(['warn', '가맹점 이름 없음', 'noStore']);
+  if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
   if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
   else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
   return c;

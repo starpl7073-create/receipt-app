@@ -219,7 +219,7 @@ const RP = (() => {
       c.push(Math.abs(e - r.vat) <= 2 ? ['ok', '부가세 = 합계의 1/11', 'vatOk'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`, 'vatBad', [r.vat, e]]);
     }
     c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`, 'bizOk', [r.bizNo]] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`, 'bizBad', [r.bizNo]]) : ['warn', '사업자번호 없음', 'noBiz']);
-    if (!r.store) c.push(['warn', '가맹점 이름 없음', 'noStore']);
+    if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
     if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
     else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
     return c;
@@ -293,6 +293,28 @@ const RP = (() => {
     let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
     return Math.max(a.length - i - j, b.length - i - j) >= 2;
   }
+  // 국내 체인 이름 사전 (상가정보에서 전국 5곳·3개 시군구 이상 있는 상호, 약 45,000개). app.js 가 불러서 넣어 줌
+  let KCH = null;
+  const knorm = s => String(s || '').replace(/[\s()（）\[\]·.,&'\-]/g, '').toLowerCase();
+  function setChains(arr) { KCH = new Map(); for (const d of arr) KCH.set(knorm(d), d); }
+  function chainIn(text) {   // 줄 안에서 가장 긴 체인 이름
+    if (!KCH) return null;
+    const n = knorm(text);
+    for (let len = Math.min(n.length, 20); len >= 3; len--) for (let i = 0; i + len <= n.length; i++) { const d = KCH.get(n.substr(i, len)); if (d) return d; }
+    return null;
+  }
+  function chainStore(texts, best) {   // 머리줄에 체인 이름이 있으면 그 이름(+같은 줄의 'OO점')
+    for (const t of texts) {
+      if (ADDR_LINE.test(t)) continue;   // 주소 줄의 '101호' 같은 것
+      const part = t.split(/tel|전화|주소|사업자|대표/i)[0], c = chainIn(part);
+      if (!c) continue;
+      if (knorm(c).length < 0.5 * knorm(part.replace(/[가-힣A-Za-z0-9]{1,10}점(?=\s|$)/, '')).length) continue;   // 줄의 절반 이상이 체인 이름일 때만 (주식회사 솔밭식당 같은 줄의 일부 낱말은 무시)
+      if (best && knorm(best).includes(knorm(c))) return null;   // 이미 체인 이름이 들어 있는 상호(지점명 포함)는 그대로
+      const br = new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*') + '\\s*([가-힣A-Za-z0-9]{1,10}점)').exec(t);
+      return br ? `${c} ${br[1]}` : c;
+    }
+    return null;
+  }
   function pickStore(r, lines, cands, stores) {
     if (r.store_src === 'label' && r.store) return [r.store, '표기'];
     const anchor = lines.findIndex(l => HEADER_ANCHOR.test(strip(l.text)));
@@ -309,12 +331,15 @@ const RP = (() => {
     if (best && best.total >= 3) {
       const kb = r.bizOk ? stores[r.bizNo] : null;
       if (kb && sim(best.s, kb) >= 0.4) return [kb, best.src + '+사전보정'];
+      const ch = chainStore(head.map(l => l.text).concat(cands.map(c => c.text)), best.s);
+      if (ch) return [ch, '체인사전'];
       const pool = Object.entries(stores).filter(([b]) => !(r.bizOk && r.bizNo !== b));
       const k2 = pool.sort((x, y) => sim(best.s, y[1]) - sim(best.s, x[1]))[0];
       if (k2 && sim(best.s, k2[1]) >= 0.6 && !otherBranch(best.s, k2[1])) return [k2[1], best.src + '+사전보정'];
       return [best.s, best.src];
     }
     if (r.bizNo && r.bizOk && stores[r.bizNo]) return [stores[r.bizNo], '사업자번호사전'];
+    { const ch = chainStore(lines.slice(0, 8).map(l => l.text).concat(cands.map(c => c.text)), ''); if (ch) return [ch, '체인사전']; }
     return r.store && storeScore(r.store, 1)[0] >= 3 ? [r.store, '추정'] : ['', ''];
   }
   // 머리 부분(사업자번호/주소 줄 위) 범위: 원본 좌표 y
@@ -323,6 +348,6 @@ const RP = (() => {
     return Math.min(Math.max(a ? a.y1 : H * 0.22, 0), H * 0.4);
   }
 
-  return { groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;

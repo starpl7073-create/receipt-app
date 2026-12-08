@@ -275,6 +275,7 @@ async function processFile(file) {
     checks = FP.validate(r);
   } else {
     r = RP.parse(fixed); r.currency = 'KRW';
+    if (!window.KCH_OK) try { RP.setChains(await (await fetch('kchains.json?v=k1')).json()); window.KCH_OK = true; } catch (e) { console.warn('체인 사전', e); }   // 국내 체인 사전 (처음 한 번, 약 200KB)
     const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model), dict.stores);
     r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
     CAT.classify(r, dict.cats || {});
@@ -292,6 +293,9 @@ async function processFile(file) {
       }
     } catch (e) { console.warn('문맥 모델', e); }
   }
+  // 사전 항목별 쓰인 횟수 기록 (나중에 안 쓰이는 항목을 폰 사전에서 뺄 근거, PC로 가는 결과에도 남김)
+  const hit = r.dict_hit || (r.store_src === '체인사전' ? 'kchain:' + r.store : '');
+  if (hit) { dict.hits = dict.hits || {}; dict.hits[hit] = (dict.hits[hit] || 0) + 1; ls.set('dict', dict); r.dict_hit = hit; }
   r.ocr_model = model;
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
