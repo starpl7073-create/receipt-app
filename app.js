@@ -232,7 +232,8 @@ async function processFile(file) {
   let model = I18N.model();
   await OCR.init(m => setSt(ocrMsg(m), 0.05), model);
   const bmp = await loadBitmap(file);
-  const canvas = scaled(bmp, 2000);
+  // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
+  const canvas = PhotoFix.fix(scaled(bmp, 2000)).canvas;
   setSt(T('finding'), 0.1);
   let boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.5 * i / n), model);
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
