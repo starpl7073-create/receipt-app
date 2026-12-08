@@ -296,6 +296,8 @@ async function processFile(file) {
   // 사전 항목별 쓰인 횟수 기록 (나중에 안 쓰이는 항목을 폰 사전에서 뺄 근거, PC로 가는 결과에도 남김)
   const hit = r.dict_hit || (r.store_src === '체인사전' ? 'kchain:' + r.store : '');
   if (hit) { dict.hits = dict.hits || {}; dict.hits[hit] = (dict.hits[hit] || 0) + 1; ls.set('dict', dict); r.dict_hit = hit; }
+  // 상호가 사전·사업자번호·사람 확인으로 확인되지 않으면 '통과' 안 함 (틀린 통과 0 목표, 한 번 확인한 가게는 다음부터 통과)
+  if (r.store && !storeConfirmed(r, dict)) checks.push(['bad', '처음 보는 가게 — 상호를 한 번 확인해 주세요', 'storeNew']);
   r.ocr_model = model;
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
@@ -309,6 +311,28 @@ async function processFile(file) {
   drawResult(r, checks, status, ocrText, json.ms);
   setSt(T('done', (json.ms / 1000).toFixed(1)), 1);
   flush();
+}
+function storeConfirmed(r, dict) {
+  const src = r.store_src || '', s = (r.store || '').replace(/\s/g, '');
+  if (r.dict_hit || src === '표기' || src === '체인사전' || src === '사업자번호사전' || src === '사람확인' || src.includes('사전보정')) return true;
+  const known = Object.values(dict.stores || {}).concat(Object.values(dict.corrections || {}), Object.keys(dict.known || {}));
+  return known.some(k => String(k).replace(/\s/g, '') === s);
+}
+// 사람이 상호를 확인(고치거나 '맞아요')하면 기억하고 '처음 보는 가게' 표시를 지움
+async function confirmStore(nv) {
+  const r = lastItem.json.result, old = r.store || '';
+  const dict = ls.get('dict', { stores: {}, corrections: {} });
+  dict.stores = dict.stores || {}; dict.corrections = dict.corrections || {}; dict.known = dict.known || {};
+  if (r.bizNo && r.bizOk) dict.stores[r.bizNo] = nv;
+  if (nv !== old && old.replace(/\s/g, '').length >= 2 && RP.sim(old, nv) >= 0.4) dict.corrections[old] = nv;
+  dict.known[nv] = 1;
+  ls.set('dict', dict);
+  r.store = nv; r.store_src = '사람확인';
+  lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), store: nv };
+  lastItem.json.checks = lastItem.json.checks.filter(c => c[2] !== 'storeNew');
+  lastItem.json.status = lastItem.json.checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
+  await qPut(lastItem);
+  const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; h.status = lastItem.json.status; ls.set('hist', a); drawHist(); }
 }
 function drawResult(r, checks, status, ocrText, ms) {
   const ok = status === '통과', cur = r.currency || 'KRW';
@@ -324,7 +348,7 @@ function drawResult(r, checks, status, ocrText, ms) {
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(I18N.catName(it.category))}</span>` : ''}</td><td class="q">${it.unit ? esc(I18N.num(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(I18N.money(it.amount, cur))}</td></tr>`).join('') || `<tr><td class="empty">${esc(T('noItems'))}</td></tr>`}</table>
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
     <div class="total"><span>${esc(T('total'))}</span><b>${moneyHtml(r.total, cur, true)}</b></div>
-    <ul class="checks">${checks.map(([t, m, code, args]) => `<li class="${t}">${esc(I18N.chk(code, (args || []).map(v => typeof v === 'number' ? I18N.num(v) : v), m))}</li>`).join('')}</ul>
+    <ul class="checks">${checks.map(([t, m, code, args]) => `<li class="${t}">${esc(I18N.chk(code, (args || []).map(v => typeof v === 'number' ? I18N.num(v) : v), m))}${code === 'storeNew' ? ` <button type="button" class="okbtn" id="btnStoreOk">${esc(T('storeOk'))}</button>` : ''}</li>`).join('')}</ul>
     <button type="button" class="sharebtn" id="btnShare">${esc(T('send'))}</button>
     <div class="up" id="upNote">${ls.get('tok', null) ? esc(T('upAuto')) : esc(T('upShare'))}</div>
     <details class="raw"><summary>${esc(T('raw'))}</summary><pre>${esc(ocrText)}</pre></details>
@@ -333,6 +357,7 @@ function drawResult(r, checks, status, ocrText, ms) {
 
 $('result').addEventListener('click', async e => {
   if (e.target.id === 'btnShare' && lastItem) return shareItem(lastItem);
+  if (e.target.id === 'btnStoreOk' && lastItem) { const v = ($('storeIn').value || '').trim(); if (!v) return; await confirmStore(v); const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); return; }
   const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
   // 카드 종류 정하기 -> 이 카드(끝 네 자리)는 앞으로 계속 이 종류 + PC에도 전달
   const kind = b.dataset.kind, card = lastItem.json.result.card;
@@ -350,15 +375,8 @@ $('result').addEventListener('change', async e => {
   if (e.target.id !== 'storeIn' || !lastItem) return;
   const nv = e.target.value.trim(), r = lastItem.json.result, old = r.store || '';
   if (!nv || nv === old) return;
-  const dict = ls.get('dict', { stores: {}, corrections: {} });
-  dict.stores = dict.stores || {}; dict.corrections = dict.corrections || {};
-  if (r.bizNo && r.bizOk) dict.stores[r.bizNo] = nv;
-  if (old.replace(/\s/g, '').length >= 2 && RP.sim(old, nv) >= 0.4) dict.corrections[old] = nv;
-  ls.set('dict', dict);
-  r.store = nv; r.store_src = '사람확인';
-  lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), store: nv };
-  await qPut(lastItem);
-  const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; ls.set('hist', a); drawHist(); }
+  await confirmStore(nv);
+  const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms);
   $('fixNote').textContent = T('fixDone');
 });
 // 카테고리 고치기 -> 이 가게는 다음부터 이 카테고리 + PC에도 '사람이 확인한 값'으로 보냄
