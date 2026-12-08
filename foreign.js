@@ -22,12 +22,13 @@ const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*tota
   [/金\s*額|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
   [/zwischensumme|\bsub\s*-?\s*total\b|小\s*計/i, 3]];   // 합계 낱말이 안 읽혔을 때만 (세금 포함 나라는 소계 = 합계인 경우가 많음)
 // 합계 낱말이 있어도 합계가 아닌 줄: 받은 돈·거스름·세금 합계 (お預り合計 ¥5,000 을 합계로 잡던 문제)
-const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税/;
+const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|\b[o0]\.\s*mwst|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
 const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리줄 (GR MWST TOTAL MWST) — 금액이 같은 줄에 없으면 건너뜀
 // 글자 인식이 자주 틀리는 합계 낱말 바로잡기: IOTAL→TOTAL, Tota1→Total, TotalCHF→Total CHF, 전각 숫자·쉼표
 const fixOcr = l => l.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
-  .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2');
+  .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計');   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
@@ -121,8 +122,29 @@ function storeFromWeb(lines) {   // 상호가 잘려 안 보이면 영수증의 
 }
 const STORE_CONT = /^(?:AT|&|AND|OF|THE|CO\.?|INC\.?)?\s*[A-Z][A-Z&'. ]{1,24}$/;
 const STORE_STOP_EN = /kasse|welcome|thank|receipt|invoice|official|sales|customer|copy|tax|vat|tin|tel|phone|store\s*#|cashier|order|table|server|guest/i;
+// 이름이 로고로만 찍혀 글자로 안 나오는 체인: 영수증에 함께 찍히는 표어·본사 주소·가타카나 이름으로 알아봄 (일반 정보, 영수증에서 배운 것 아님)
+const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWSON'], [/ドン\s*[・.]?\s*キホーテ|驚安の殿堂|青葉台\s*2-19-10|don\s*quijote/i, 'ドン・キホーテ'],
+  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セブン\s*-?\s*イレブン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
+  [/ダ[イィ]コクドラッグ/, 'ダイコクドラッグ'], [/マツモトキヨシ|matsumoto\s*kiyoshi/i, 'マツモトキヨシ'], [/サンドラッグ/, 'サンドラッグ'], [/ココカラファイン/, 'ココカラファイン'],
+  [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
+  [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],
+  [/autogrill/i, 'Autogrill']];
+function chain(lines) {
+  const head = lines.slice(0, 12).join('\n');
+  for (const [re, name] of CHAINS) if (re.test(head)) return name;
+  return '';
+}
+const nrm = s => String(s || '').toLowerCase().replace(/[\s'’.\-・·]/g, '');
+const LATIN_NAME = /^[A-Za-z][A-Za-z&'.]+(?:\s+[A-Za-z&'.]+){0,3}$/;
 function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (THE TRADING POST / AT WHISTLER)
   let s = store1(lines);
+  const c = chain(lines);
+  if (c && !(s && nrm(s).includes(nrm(c)))) return c;
+  // 일본·중국 영수증: 첫 줄이 한자 잡티/로고이고 바로 아래 줄이 로마자 상호면 로마자 상호 (RUSUTSU RESORT, KiTa Curry)
+  if (s && !/[A-Za-z]/.test(s) && count(s, /[一-龥ぁ-ヿ]/g) <= 4) {
+    const i = lines.slice(0, 6).findIndex(l => l.includes(s));
+    for (const l of lines.slice(i + 1, i + 3).map(x => x.trim())) if (LATIN_NAME.test(l) && count(l, /[A-Za-z]/g) >= 4 && !STORE_STOP_EN.test(l) && !/free|total|no\b/i.test(l)) return l;
+  }
   if (s && /^[A-Z0-9&'. ]+$/.test(s)) {
     const i = lines.slice(0, 6).findIndex(l => l.includes(s)), nx = i >= 0 && lines[i + 1] ? lines[i + 1].trim() : '';
     if (nx && STORE_CONT.test(nx) && !STORE_STOP_EN.test(nx) && nx.split(/\s+/).length <= 3) s = `${s} ${nx}`;
@@ -130,7 +152,7 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   return s;
 }
 const STORE_LABEL = /(?:加盟店名|merchant\s*name)\s*[:：]?\s*(.+)$/i;   // 카드 전표: '加盟店名 JINAIR SALES JAPAN'
-const NOT_STORE = /please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用/i;   // 머리에 찍힌 안내문·전표 제목
+const NOT_STORE = /please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
 function store1(lines) {
   for (const l of lines) { const m = STORE_LABEL.exec(l); if (m && count(m[1], LETTER) >= 3) return m[1].trim().replace(/\s{2,}/g, ' '); }
   for (const l of lines.slice(0, 6)) {
@@ -160,7 +182,7 @@ function parse(rawLines) {
     if (cur === 'CHF' && /\beuro?\b|€/i.test(l) && !/chf/i.test(l)) return;   // 스위스 영수증의 유로 환산 합계
     for (const [re, w0] of TOTAL_EN) {
       if (!re.test(l)) continue;
-      const same = MONEY_END.exec(l), mm = same || (i + 1 < lines.length && !/[A-Za-z]{3}/.test(lines[i + 1]) ? MONEY_END.exec(lines[i + 1]) : null);
+      const same = MONEY_END.exec(l), mm = same || (i + 1 < lines.length && (!/[A-Za-z]{3}/.test(lines[i + 1]) || /\d\s*円/.test(lines[i + 1])) ? MONEY_END.exec(lines[i + 1]) : null);
       const w = same ? w0 : w0 - 0.5;   // 금액이 다음 줄에 있는 것보다 같은 줄에 있는 합계를 믿음 (세금 표 머리줄 TOTAL 아래 숫자 줄)
       let v = mm ? num(mm[1]) : null;
       if (same) {   // 같은 줄 금액들: 끝에 붙은 한 자리 잡티(3,552 7)는 버리고, 소계 줄은 가장 큰 금액(小計本体¥5,004/総額¥5,004 ¥87)
@@ -172,6 +194,12 @@ function parse(rawLines) {
     }
   });
   if (best) r.total = best[1];
+  // 합계 앞자리가 빠진 경우(1,630 → 630): 소계 금액이 합계 숫자로 끝나고 더 크면 소계를 씀
+  if (best && best[0] > 3) for (const l of lines) {
+    if (!/小\s*計|zwischensumme|\bsub\s*-?\s*total\b/i.test(l)) continue;
+    const mm = MONEY_END.exec(l), s = mm ? num(mm[1]) : null;
+    if (s && s > r.total && String(s).replace('.', '').endsWith(String(r.total).replace('.', ''))) { r.total = s; break; }
+  }
   for (const l of lines) {   // 세금 줄 (면세·과세대상·영세율 줄은 제외)
     if (/\b(vat|tax|gst|iva|mwst|ust|tva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
       const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.vat = num(mm[1]); break; }
