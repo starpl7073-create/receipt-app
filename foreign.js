@@ -14,10 +14,11 @@ const CUR_MARKS = [
 ];
 const COUNTRY_HINT = [['PHP', /\btin\b|cebu|manila|makati|quezon|philippines|\bbir\b/i], ['USD', /\bsales tax\b|\btip\b|gratuity/i],
   ['SGD', /singapore|\bgst reg/i], ['THB', /bangkok|thailand/i], ['VND', /vietnam|ha noi|ho chi minh|da nang/i]];
-const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*total|total\s*due|total\s*sales|total\s*a\s*pagar|importe\s*total/i, 10],
+const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*total|total\s*due|total\s*sales|total\s*a\s*pagar|importe\s*total|zu\s*zahlen|gesamtbetrag|endbetrag|montant\s*total|net\s*[àa]\s*payer|totale\s*complessivo/i, 10],
+  [/(?<!zwischen)summe\b|\bgesamt\b|\btotale\b/i, 8],   // 독일어 Summe/Gesamt (Zwischensumme=소계 제외), 이탈리아어 Totale
   [/\btotal\b(?!\s*(items?|qty|quantity|savings?|discount|art[ií]culos))/i, 7], [/合\s*計|合计|お会計|total\s*php|tổng\s*cộng/i, 9],
   [/金\s*額|\bamount\b(?!\s*due)|\bimporte\b/i, 6]];
-const NOT_ITEM = new RegExp('payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
+const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
   '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
@@ -127,7 +128,7 @@ function parse(rawLines) {
   });
   if (best) r.total = best[1];
   for (const l of lines) {   // 세금 줄 (면세·과세대상·영세율 줄은 제외)
-    if (/\b(vat|tax|gst|iva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
+    if (/\b(vat|tax|gst|iva|mwst|ust|tva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
       const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.vat = num(mm[1]); break; }
     }
   }
