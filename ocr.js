@@ -110,7 +110,8 @@ const OCR = (() => {
 
   // 글자 영역 검출 -> 원본 좌표의 상자들
   async function detect(src) {
-    const W = src.width, H = src.height, s = Math.min(1, 960 / Math.max(W, H));
+    // 글자 찾기 해상도 1280 (960보다 실제 영수증 15장에서 정답 낱말 45→48개, 2026-12-08 phone_sim.py)
+    const W = src.width, H = src.height, s = Math.min(1, 1280 / Math.max(W, H));
     const rw = Math.max(32, Math.round(W * s / 32) * 32), rh = Math.max(32, Math.round(H * s / 32) * 32);
     const c = new OffscreenCanvas(rw, rh), x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(src, 0, 0, rw, rh);
