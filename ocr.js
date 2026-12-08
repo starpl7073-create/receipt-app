@@ -97,7 +97,7 @@ const OCR = (() => {
         if (b - a + 1 < 3) return;
         let x0 = rw, x1 = 0, cnt = 0, sum = 0;
         for (let y = a; y <= b; y++) for (let x = c.x0; x <= c.x1; x++) { const q = y * rw + x; if (lab[q] === c.id) { cnt++; sum += prob[q]; if (x < x0) x0 = x; if (x > x1) x1 = x; } }
-        if (cnt && x1 - x0 >= 2) out.push({ x0, x1, y0: a, y1: b, cnt, sum });
+        if (cnt && x1 - x0 >= 2) out.push({ id: c.id, x0, x1, y0: a, y1: b, cnt, sum });
       };
       for (let i = 0; i < rows.length; i++) {
         if (rows[i] > cut) { if (s < 0) s = i; }
@@ -117,21 +117,68 @@ const OCR = (() => {
     x.drawImage(src, 0, 0, rw, rh);
     const out = await det.run({ [det.inputNames[0]]: toTensor(x, rw, rh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]) });
     const prob = out[det.outputNames[0]].data, sx = W / rw, sy = H / rh;
-    return postprocess(prob, rw, rh).map(b => {
+    const lab = labelMap(prob, rw, rh);
+    const boxes = postprocess(prob, rw, rh).map(b => {
       const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1, d = (w * h * 1.5) / (2 * (w + h));   // unclip
-      return { x0: Math.max(0, (b.x0 - d) * sx), y0: Math.max(0, (b.y0 - d) * sy), x1: Math.min(W, (b.x1 + 1 + d) * sx), y1: Math.min(H, (b.y1 + 1 + d) * sy) };
+      return { id: b.id, x0: Math.max(0, (b.x0 - d) * sx), y0: Math.max(0, (b.y0 - d) * sy), x1: Math.min(W, (b.x1 + 1 + d) * sx), y1: Math.min(H, (b.y1 + 1 + d) * sy) };
     });
+    boxes.det = { lab, rw, rh, sx, sy };
     return boxes;
   }
 
+  // 덩어리 번호 지도 (postprocess 와 같은 순서로 번호를 매김 → 상자의 id 와 맞음)
+  function labelMap(prob, rw, rh, th = 0.3) {
+    const n = rw * rh, lab = new Int32Array(n), stack = new Int32Array(n);
+    let id = 0;
+    for (let i = 0; i < n; i++) {
+      if (lab[i] || prob[i] < th) continue;
+      id++; let sp = 0; stack[sp++] = i; lab[i] = id;
+      while (sp) {
+        const p = stack[--sp], px = p % rw, py = (p / rw) | 0;
+        if (px > 0 && !lab[p - 1] && prob[p - 1] >= th) { lab[p - 1] = id; stack[sp++] = p - 1; }
+        if (px < rw - 1 && !lab[p + 1] && prob[p + 1] >= th) { lab[p + 1] = id; stack[sp++] = p + 1; }
+        if (py > 0 && !lab[p - rw] && prob[p - rw] >= th) { lab[p - rw] = id; stack[sp++] = p - rw; }
+        if (py < rh - 1 && !lab[p + rw] && prob[p + rw] >= th) { lab[p + rw] = id; stack[sp++] = p + rw; }
+      }
+    }
+    return lab;
+  }
+
+  // 줄 간격이 좁으면 상자에 위아래 줄 글자가 걸린다 → 그 옆 줄 덩어리 자리만 흰색으로 지움 (자기 줄은 그대로)
+  // 실제 영수증 15장: 정답 낱말 53 → 55개, 상호 그대로 (2026-12-08 mask_sim2.py). 예: '01.기셀' → '01.불고기버거 세트'
+  function maskNeighbors(x, tw, b, det) {
+    if (!det || !b.id) return;
+    const { lab, rw, rh, sx, sy } = det;
+    const gx0 = Math.max(0, Math.floor(b.x0 / sx) - 1), gx1 = Math.min(rw - 1, Math.ceil(b.x1 / sx) + 1);
+    const gy0 = Math.max(0, Math.floor(b.y0 / sy) - 1), gy1 = Math.min(rh - 1, Math.ceil(b.y1 / sy) + 1);
+    const GW = gx1 - gx0 + 1, GH = gy1 - gy0 + 1, at = (X, Y) => lab[(gy0 + Y) * rw + gx0 + X];
+    const near = (X, Y, r, f) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const a = X + dx, c = Y + dy; if (a >= 0 && c >= 0 && a < GW && c < GH && f(at(a, c))) return true; } return false; };
+    const wipe = new Uint8Array(GW * GH); let any = false;
+    for (let Y = 0; Y < GH; Y++) for (let X = 0; X < GW; X++) {
+      // 다른 덩어리(한 칸 넓힘) 이면서, 자기 덩어리에서 두 칸 넘게 떨어진 곳
+      if (near(X, Y, 1, v => v > 0 && v !== b.id) && !near(X, Y, 2, v => v === b.id)) { wipe[Y * GW + X] = 1; any = true; }
+    }
+    if (!any) return;
+    const img = x.getImageData(0, 0, tw, 48), px = img.data, w = b.x1 - b.x0, h = b.y1 - b.y0;
+    for (let v = 0; v < 48; v++) {
+      const Y = Math.min(GH - 1, Math.max(0, Math.floor((b.y0 + (v + 0.5) * h / 48) / sy) - gy0));
+      for (let u = 0; u < tw; u++) {
+        const X = Math.min(GW - 1, Math.max(0, Math.floor((b.x0 + (u + 0.5) * w / tw) / sx) - gx0));
+        if (wipe[Y * GW + X]) { const o = (v * tw + u) * 4; px[o] = px[o + 1] = px[o + 2] = 255; }
+      }
+    }
+    x.putImageData(img, 0, 0);
+  }
+
   // 한 줄 글자 인식 (CTC)
-  async function recognize(src, b, R) {
+  async function recognize(src, b, R, det) {
     const rec = R.sess, chars = R.chars;
     const w = b.x1 - b.x0, h = b.y1 - b.y0;
     if (w < 4 || h < 4) return { text: '', conf: 0 };
     const tw = Math.min(3200, Math.max(16, Math.round(48 * w / h)));
     const c = new OffscreenCanvas(tw, 48), x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(src, b.x0, b.y0, w, h, 0, 0, tw, 48);
+    maskNeighbors(x, tw, b, det);
     const out = await rec.run({ [rec.inputNames[0]]: toTensor(x, tw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]) });
     const t = out[rec.outputNames[0]], [, T, C] = t.dims, p = t.data;
     const table = C === chars.length + 2 ? ['', ...chars, ' '] : ['', ...chars];
@@ -148,10 +195,10 @@ const OCR = (() => {
   // 글자 찾기 + 읽기. 결과 상자는 boxes 로도 돌려줘서 다른 언어 모델로 다시 읽을 때 찾기를 반복하지 않음
   async function read(src, onBox, model = 'korean', boxes = null) {
     const R = await loadRec(model);
-    boxes = boxes || (await detect(src)).sort((a, b) => a.y0 - b.y0);
+    if (!boxes) { const d = await detect(src); boxes = d.sort((a, b) => a.y0 - b.y0); boxes.det = d.det; }
     const outs = [];
     for (let i = 0; i < boxes.length; i++) {
-      const r = await recognize(src, boxes[i], R);
+      const r = await recognize(src, boxes[i], R, boxes.det);
       if (r.text.trim()) outs.push({ ...boxes[i], ...r });
       onBox && onBox(i + 1, boxes.length);
     }
@@ -159,5 +206,5 @@ const OCR = (() => {
     return outs;
   }
 
-  return { init, read, loadRec, postprocess, MODELS: Object.keys(MODELS) };
+  return { init, read, loadRec, postprocess, MODELS: Object.keys(MODELS), _test: { postprocess, labelMap, maskNeighbors } };
 })();
