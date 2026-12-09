@@ -278,7 +278,8 @@ const AutoCap = (() => {
         }
         const a = state.lastA;
         const info = { mode: how, preset: prefs().preset, w: video.videoWidth, h: video.videoHeight,
-          sharp: a ? +a.sharp.toFixed(3) : null, tilt: a && a.paper ? +a.paper.tilt.toFixed(1) : null, waited_ms: Math.round(performance.now() - state.t0) };
+          sharp: a ? +a.sharp.toFixed(3) : null, tilt: a && a.paper ? +a.paper.tilt.toFixed(1) : null, waited_ms: Math.round(performance.now() - state.t0),
+          last: state.code || '', why: state.why || {} };   // why: 기다리는 동안 어떤 이유로 안 찍혔는지 횟수 (기준 조정용)
         const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
         close();
         onShot(file, info);
@@ -295,7 +296,8 @@ const AutoCap = (() => {
       const P = PRESETS[prefs().preset] || PRESETS.loose, pf = prefs();
       let a; try { a = analyze(video); } catch (e) { return; }
       const [ok, code, long] = judge(a, P, state.prev);
-      state.prev = a; state.lastA = a;
+      state.prev = a; state.lastA = a; state.code = code;
+      if (!ok) { state.why = state.why || {}; state.why[code] = (state.why[code] || 0) + 1; }
       // 테두리 그리기 (화면에 맞춘 동영상 위치 계산)
       const rw = ov.clientWidth, rh = ov.clientHeight; ov.width = rw * devicePixelRatio; ov.height = rh * devicePixelRatio;
       const cx = ov.getContext('2d'); cx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); cx.clearRect(0, 0, rw, rh);
