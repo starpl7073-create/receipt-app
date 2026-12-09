@@ -226,7 +226,7 @@ async function headerCands(canvas, boxes, model) {   // 큰 글씨 상호: 머�
   }
   return out;
 }
-async function processFile(file) {
+async function processFile(file, cap) {
   const t0 = performance.now();
   setSt(T('engine'), 0.02);
   let model = I18N.model();
@@ -234,6 +234,9 @@ async function processFile(file) {
   const bmp = await loadBitmap(file);
   // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
   const canvas = PhotoFix.fix(scaled(bmp, 2000)).canvas;
+  // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
+  let photoA = null;
+  if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
   setSt(T('finding'), 0.1);
   let boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.5 * i / n), model);
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
@@ -299,12 +302,13 @@ async function processFile(file) {
   // 상호가 사전·사업자번호·사람 확인으로 확인되지 않으면 '통과' 안 함 (틀린 통과 0 목표, 한 번 확인한 가게는 다음부터 통과)
   if (r.store && !storeConfirmed(r, dict)) checks.push(['bad', '처음 보는 가게 — 상호를 한 번 확인해 주세요', 'storeNew']);
   r.ocr_model = model;
+  if (photoA) checks.push(...AutoCap.libraryWarnings(photoA, r));
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
   const up = scaled(bmp, 2400);
   const blob = await up.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
-  const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0) };
+  const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0), capture: cap || null };
   await qPut({ id, blob, json });
   lastItem = { id, blob, json };
   addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, kind: r.card.kind });
@@ -409,17 +413,23 @@ $('dictFile').addEventListener('change', async e => {
   e.target.value = '';
 });
 
-async function runFiles(files) {
-  $('cam').disabled = $('lib').disabled = true;
+async function runFiles(files, cap) {
+  $('cam').disabled = $('lib').disabled = $('btnCam').disabled = true;
   try {
     for (let i = 0; i < files.length; i++) {   // 한 장씩 차례로 읽고, 장마다 따로 저장·업로드
       batchTag = files.length > 1 ? `${i + 1}/${files.length} · ` : '';
-      try { await processFile(files[i]); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+      try { await processFile(files[i], cap ? { ...cap } : null); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
     }
-  } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = false; $('cam').value = $('lib').value = ''; }
+  } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = $('btnCam').disabled = false; $('cam').value = $('lib').value = ''; }
 }
-$('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
-$('lib').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files]));
+$('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files], { mode: 'basic' }));
+$('lib').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files], { mode: 'library' }));
+// 자동 촬영 카메라 (못 열면 폰 기본 카메라)
+$('btnCam').addEventListener('click', async () => {
+  if ($('cam').disabled) return;
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return $('cam').click();   // 누른 순간에 바로 열어야 아이폰에서 동작
+  AutoCap.open((file, info) => runFiles([file], info), $('cam'));
+});
 
 // ===== 설정 창 =====
 function alertMsg(m) { $('setup').showModal(); $('setupMsg').textContent = m; }

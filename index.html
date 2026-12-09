@@ -36,6 +36,7 @@ main{max-width:560px;margin:0 auto;padding:16px}
 .shoot label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border-radius:16px;font-weight:700;font-size:18px;cursor:pointer;background:var(--g);color:#fff}
 .shoot label.alt{background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:15px;font-weight:600}
 .shoot input{display:none}
+.shoot .camBtn{min-height:64px;border-radius:16px;font-weight:700;font-size:18px;background:var(--g);color:#fff;border:0}
 .status{margin:12px 2px 0;font-size:14px;color:var(--mute);min-height:1.5em}
 .dictbtn{display:block;margin-top:10px;font-size:13px;color:var(--mute);text-decoration:underline;cursor:pointer}
 .dictbtn input{display:none}
@@ -48,7 +49,7 @@ main{max-width:560px;margin:0 auto;padding:16px}
 </header>
 <main>
   <div class="shoot">
-    <label data-i18n="shoot">📷 영수증 찍기<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <button type="button" id="btnCam" class="camBtn" data-i18n="shoot">📷 영수증 찍기</button><input id="cam" type="file" accept="image/*" capture="environment" hidden>
     <label class="alt" data-i18n="lib">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
   </div>
   <label class="dictbtn" data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
@@ -171,8 +172,9 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 <script src="foreign.js?v=fix7"></script>
 <script src="categories.js?v=fix2"></script>
 <script src="photofix.js?v=fix2"></script>
+<script src="autocap.js?v=ac1"></script>
 <script src="ocr.js?v=fix2"></script>
 <script src="linemodel.js?v=fix2"></script>
-<script src="app.js?v=pass1"></script>
+<script src="app.js?v=ac1"></script>
 </body>
 </html>
