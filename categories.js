@@ -96,15 +96,17 @@ function tailMatch(a, b) {
 }
 function parseCard(lines) {
   let name = '', no = '';
-  const labeled = lines.filter(l => /카\s*드\s*(사\s*명|명)|발급사/.test(l));
+  const labeled = lines.filter(l => /카\s*드\s*(사\s*명|명|종\s*류)|발급사/.test(l));
   for (const l of [...labeled, ...lines]) {
     const m = l.replace(/\s/g, '').match(CARD_NAME_RE);
     if (m && !/매입/.test(l.slice(0, Math.max(0, l.indexOf(m[1]))))) { name = m[0]; break; }
+    const m2 = l.replace(/\s/g, '').match(new RegExp('카드(?:사명|종류)[\\]:：]*' + CARD_CO));   // '카드사명 : 신한프리미엄' 처럼 '카드' 글자 없이 카드사만
+    if (m2) { name = m2[1] + '카드'; break; }
   }
   for (let i = 0; i < lines.length && !no; i++) {
     if (!/카\s*드\s*번\s*호/.test(lines[i]) && !lines[i].includes('*')) continue;
     for (const c of [lines[i], lines[i + 1] || '', lines[i - 1] || '']) {
-      const m = c.match(CARD_NO_RE);
+      const m = c.replace(/(\*\s*)\s\d{5,}.*/, '$1').match(CARD_NO_RE);   // '123456** 01234567' 뒤의 승인번호를 카드 끝자리로 읽지 않게
       if (m && m[1].includes('*') && (m[1].match(/\d/g) || []).length >= 6) { no = m[1].replace(/\s/g, ''); break; }
     }
   }

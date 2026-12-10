@@ -122,8 +122,25 @@ const OCR = (() => {
       const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1, d = (w * h * 1.5) / (2 * (w + h));   // unclip
       return { id: b.id, x0: Math.max(0, (b.x0 - d) * sx), y0: Math.max(0, (b.y0 - d) * sy), x1: Math.min(W, (b.x1 + 1 + d) * sx), y1: Math.min(H, (b.y1 + 1 + d) * sy) };
     });
+    for (const b of boxes) tiltOf(b, lab, rw, rh, sx, sy);
     boxes.det = { lab, rw, rh, sx, sy };
     return boxes;
+  }
+
+  // 기울어진 줄: 덩어리 픽셀로 상자의 왼쪽 끝·오른쪽 끝 가운데 높이(yl, yr)를 잼 → 같은 줄끼리 묶을 때 씀
+  function tiltOf(b, lab, rw, rh, sx, sy) {
+    const x0 = Math.max(0, Math.floor(b.x0 / sx)), x1 = Math.min(rw - 1, Math.ceil(b.x1 / sx)), y0 = Math.max(0, Math.floor(b.y0 / sy)), y1 = Math.min(rh - 1, Math.ceil(b.y1 / sy));
+    let n = 0, mx = 0, my = 0, xx = 0, xy = 0;
+    for (let x = x0; x <= x1; x++) {
+      let a = -1, z = -1;
+      for (let y = y0; y <= y1; y++) if (lab[y * rw + x] === b.id) { if (a < 0) a = y; z = y; }
+      if (a < 0) continue;
+      const c = (a + z) / 2 + 0.5; n++; mx += x; my += c; xx += x * x; xy += x * c;
+    }
+    if (n < 3) return;
+    mx /= n; my /= n;
+    const v = xx / n - mx * mx, k = v > 0 && (x1 - x0) > 2.5 * (y1 - y0) ? (xy / n - mx * my) / v : 0;
+    b.k = k * sy / sx; b.yl = (my + k * (x0 - mx)) * sy; b.yr = (my + k * (x1 - mx)) * sy;
   }
 
   // 덩어리 번호 지도 (postprocess 와 같은 순서로 번호를 매김 → 상자의 id 와 맞음)

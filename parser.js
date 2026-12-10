@@ -4,23 +4,32 @@ const RP = (() => {
   const hasLetters = s => /[가-힣A-Za-z]{2,}/.test(s.replace(/\s/g, ''));
 
   // ---------- 상자 -> 줄
+  // 같은 줄 찾기: 상자마다 잰 기울기(k)와 양 끝 높이(yl, yr)로 옆 상자가 있을 높이를 어림해서 이어 붙인다.
+  // (영수증이 휘거나 기울면 한 줄의 왼쪽·오른쪽 높이가 줄 간격만큼 어긋나, 가운데 높이만 보면 위아래 줄이 섞임. 2026-12-10)
   function groupRows(boxes) {
     if (!boxes.length) return [];
     const hs = boxes.map(b => b.y1 - b.y0).sort((a, b) => a - b);
     const mh = Math.max(4, hs[hs.length >> 1]);
+    const med = a => { const s = [...a].sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
+    const L = b => b.yl ?? (b.y0 + b.y1) / 2, R = b => b.yr ?? (b.y0 + b.y1) / 2, mid = b => (L(b) + R(b)) / 2;
+    const wide = boxes.filter(b => b.yl != null && b.x1 - b.x0 > 4 * (b.y1 - b.y0));
+    const slope = y => med([...wide].sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y)).slice(0, 9).map(b => b.k || 0));
+    for (const b of boxes) b._s = slope(mid(b));
     const rows = [];
-    for (const b of [...boxes].sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1))) {
-      const cy = (b.y0 + b.y1) / 2;
-      const r = rows.find(r => Math.abs(r.cy - cy) < mh * 0.6);
-      if (r) { r.items.push(b); r.cy = r.items.reduce((s, q) => s + (q.y0 + q.y1) / 2, 0) / r.items.length; }
-      else rows.push({ cy, items: [b] });
+    // 이어 붙일 후보 쌍을 어긋남이 작은 것부터 잇는다 (왼쪽 상자의 오른끝 ↔ 오른쪽 상자의 왼끝)
+    const pairs = [];
+    for (const a of boxes) for (const b of boxes) {
+      if (a === b || b.x0 < a.x0 || b.x0 < a.x1 - Math.min(mh, 0.3 * (b.x1 - b.x0))) continue;
+      const gap = Math.max(0, b.x0 - a.x1), d = Math.abs(R(a) + (a._s + b._s) / 2 * gap - L(b));
+      if (d < mh * 0.5) pairs.push({ a, b, gap, cost: d / mh + 0.15 * gap / (mh * 10) });
     }
-    return rows.sort((a, b) => a.cy - b.cy).map(r => {
-      const its = r.items.sort((a, b) => a.x0 - b.x0);
-      return { text: its.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...its.map(b => b.conf)) };
-    }).filter(l => l.text);
+    const next = new Map(), prev = new Map();
+    for (const p of pairs.sort((p, q) => p.cost - q.cost)) if (!next.has(p.a) && !prev.has(p.b)) { next.set(p.a, p.b); prev.set(p.b, p.a); }
+    for (const b of boxes) if (!prev.has(b)) { const items = []; for (let q = b; q; q = next.get(q)) items.push(q); rows.push({ items }); }
+    const X = Math.min(...boxes.map(b => b.x0));   // 줄 순서는 왼쪽 끝으로 옮겨 놓은 높이로
+    for (const r of rows) { const b = r.items[0]; r.cy = L(b) - b._s * (b.x0 - X); }
+    return rows.sort((a, b) => a.cy - b.cy).map(r => ({ text: r.items.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...r.items.map(b => b.conf)) })).filter(l => l.text);
   }
-
   // ---------- 교정 사전
   function applyCorrections(text, corr) {
     for (const w of Object.keys(corr || {}).sort((a, b) => b.length - a.length))
@@ -99,7 +108,7 @@ const RP = (() => {
   function parse(text) {
     const raw = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     const lines = raw.map(fixNumbers);
-    const key = l => strip(l).toLowerCase();
+    const key = l => strip(l).toLowerCase().replace(/(?<=[가-힣])['"`°·](?=[가-힣])/g, '');   // 합'계 -> 합계
     const r = { store: '', store_src: '', date: '', time: '', bizNo: '', bizOk: null, approval: '', items: [], discount: 0,
       supply: null, vat: null, total: null, taxFree: false };
     Object.assign(r, parseDate(lines));
@@ -115,6 +124,10 @@ const RP = (() => {
         const dd = m2 ? m2[1].replace(/\D/g, '') : '';
         d = dd.length === 10 ? dd : '';
       }
+      if (!d && /te[l1]|전화|\d{2,4}-\d{3,4}-\d{4}/i.test(l)) {   // 이름표 없이 '1234567890 Tel:02-…' 처럼 10자리만 찍힌 경우: 체크섬이 맞을 때만
+        const m3 = l.match(/(?<![\d\-])([1-9]\d{9})(?![\d\-])/);
+        if (m3 && bizValid(m3[1])) d = m3[1];
+      }
       if (d) { if (!bizValid(d)) d = bizRepair(d) || d; r.bizNo = `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`; r.bizOk = bizValid(d); break; }
     }
     for (let i = 0; i < lines.length; i++) {
@@ -126,11 +139,19 @@ const RP = (() => {
         break;
       }
     }
+    if (!r.approval) {   // '승인번호' 글자를 잘못 읽은 경우: 카드·번호 줄에 홀로 찍힌 8자리 숫자가 하나뿐이면 그것
+      const c8 = new Set(lines.filter(l => /카드|승|슴|번호/.test(l) && !/TID|가맹|전표|사업/i.test(l)).flatMap(l => l.match(/(?<![\d\-*\/,.])(?!20\d{6})\d{8}(?![\d\-*\/,.])/g) || []));
+      if (c8.size === 1) r.approval = [...c8][0];
+    }
     for (const l of lines) {
       const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
         l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
       if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 3) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
+    }
+    if (!r.store) for (const l of lines) {   // 카드 단말기 전표(KIS 등): '대표자(TEL:0212345678)   상호' → 전화 칸 오른쪽이 상호
+      const m = l.match(/\(\s*tel\s*[:.]?\s*\d[\d\-]{7,12}\s*\)[\s.,]*([가-힣A-Za-z][^\d:]{1,20})$/i);
+      if (m && storeScore(m[1], 1)[0] >= 3) { r.store = m[1].trim(); r.store_src = 'tel'; break; }
     }
     if (!r.store) for (const l of lines.slice(0, 6)) {
       const k = key(l);
@@ -138,6 +159,15 @@ const RP = (() => {
         r.store = l.replace(/^[*\[\]()#=\-<>\s]+|[*\[\]()#=\-<>\s]+$/g, ''); break;
       }
     }
+    // 이름표를 잘못 읽어도 믿을 수 있는 합계: 나란한 줄에 찍힌 세 금액이 공급가 + 부가세 = 합계 이고, 부가세가 합계의 1/11
+    const one = lines.map(l => { const ns = numbers(l).filter(n => priceTok(n) && n.value > 0); return ns.length && (ns.length === 1 || (ns.length === 2 && ns[0].value === 1)) ? ns[ns.length - 1].value : null; });
+    let tri = null;
+    for (let i = 0; i + 2 < lines.length && !tri; i++) {
+      if (one[i] == null || one[i + 1] == null || one[i] < 900) continue;
+      const c = one[i] + one[i + 1];
+      if (Math.abs(one[i + 1] - c / 11) <= 1 && lines.slice(i + 2, i + 5).some((_, j) => one[i + 2 + j] === c)) tri = { i, supply: one[i], vat: one[i + 1], total: c };
+    }
+    const labeled = {};   // 합계 이름표 줄마다 찍힌 금액 (몇 번 찍혔는지)
     let score = -1; const used = new Set();
     lines.forEach((l, i) => {
       const k = key(l);
@@ -146,11 +176,16 @@ const RP = (() => {
         amt = lastMoney(lines[i + 1]); if (amt != null) used.add(i + 1);   // '총액' 다음 줄에 금액만
       }
       if (amt == null) return;
+      if (/(금액|결제)\/.{0,3}(포인트|잔여|적립)/.test(k)) {   // '결제금액/잔여포인트 12,300/4,560' → 앞의 금액만. 나눠지지 않으면 안 씀
+        const ms = l.match(/(\d{1,3}(?:,\d{3})+|\d+)\s*\/\s*[\d,]+\s*$/);
+        if (!ms) { used.add(i); return; }
+        amt = parseInt(ms[1].replace(/,/g, ''), 10);
+      }
       if (k.includes('면세') && amt > 0) r.taxFree = true;
       for (const [kw, sc] of TOTAL_KEYS) {
         if (k.includes(kw) && !k.includes('부가') && !k.includes('공급') && !NOT_TOTAL.test(k)) {
           if (sc > score || (sc === score && amt > (r.total || 0))) { r.total = amt; score = sc; }
-          used.add(i); break;
+          used.add(i); labeled[amt] = (labeled[amt] || 0) + 1; break;
         }
       }
       if (/부가세|부가가치세|vat/.test(k)) { r.vat = amt; used.add(i); }
@@ -161,13 +196,22 @@ const RP = (() => {
       const want = r.supply + r.vat;
       if (lines.some(l => numbers(l).some(n => priceTok(n) && n.value === want))) r.total = want;
     }
+    if (tri && (r.total == null || r.total === tri.total)) { r.total = tri.total; r.supply = tri.supply; r.vat = tri.vat; }
+    // 같은 합계가 두 번 이상 찍혔거나 공급가+부가세와 맞음 → 품목 없는 카드 전표도 금액을 믿을 수 있음
+    r.totalSure = r.total != null && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= 1));
+    const maker = lines.some(l => /(상품명|제품명|품명|약품명)\/?(제약|제조)/.test(strip(l)));   // 약국: 품목 이름 줄 다음에 '제약사 단가 수량 금액'
     const SUMMARY = TOTAL_KEYS.map(x => x[0]).concat(['면세', '과세', '부가세', '부가가치세', '공급가', 'vat']);
     let end = lines.findIndex(l => SUMMARY.some(kw => key(l).includes(kw)) && lastMoney(l) != null);
     if (end < 0) end = lines.length;
+    if (tri) end = Math.min(end, tri.i);
+    let makerName = '';
     for (let i = 0; i < end;) {
       const l = lines[i], k = key(l);
       if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
       if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
+      if (maker && /^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(l) && i + 1 < end && !/^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(lines[i + 1]) && /\d,\d{3}/.test(lines[i + 1]) && !/\d,\d{3}/.test(l)) {
+        makerName = l; i++; continue;
+      }
       const ns = numbers(l), tail = [];
       let nameEnd = ns.length ? ns[ns.length - 1].index : l.length;
       for (let j = ns.length - 1; j >= 0; j--) {
@@ -182,6 +226,7 @@ const RP = (() => {
       }
       i++;
       if (!toks.length) continue;
+      if (makerName) { name = makerName; makerName = ''; }
       name = name.replace(/^\s*\d{1,3}(?:[\s.)\]]+|(?=[가-힣A-Za-z]))/, '').replace(/[*#@_|~"'”“‘’]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
       if (!/[가-힣A-Za-z]/.test(name)) continue;
       const v = toks.map(n => n.value);
@@ -206,7 +251,7 @@ const RP = (() => {
   function validate(r) {
     const c = [], s = r.items.reduce((a, it) => a + (+it.amount || 0), 0);
     if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
-    else if (!r.items.length) c.push(['bad', '품목을 찾지 못함', 'noItems']);
+    else if (!r.items.length) c.push(r.totalSure && /^\d{8}$/.test(r.approval) && r.date ? ['ok', '품목 없는 카드 전표 (합계 확인됨)', 'slipOk'] : ['bad', '품목을 찾지 못함', 'noItems']);
     else {
       const net = s - (+r.discount || 0);
       c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`, 'sumOk', [net, r.total]] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`, 'sumBad', [net, r.total]]);
@@ -231,10 +276,21 @@ const RP = (() => {
     '다이소', '올리브영', '스타벅스', 'STARBUCKS', '투썸', '이디야', '메가커피', '메가MGC', '컴포즈', '빽다방', '파리바게뜨', '뚜레쥬르',
     '맥도날드', '버거킹', '롯데리아', 'KFC', '맘스터치', '배스킨', '던킨', '교촌', 'BBQ', 'BHC', '노브랜드', '하나로마트', '농협', '쿠팡',
     'SK에너지', 'GS칼텍스', 'S-OIL', '현대오일뱅크', 'KT', 'SKT', 'SK브로드밴드', 'LG U+', 'LGU+', '한국전력', '도시가스', '상수도', '카카오T'];
-  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|주소|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표/i;
+  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|주소|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표|승인$|신용승인/i;
   const ADDR_LINE = /특별시|광역시|특별자치|[가-힣]{1,10}\s?\d{0,3}\s?(?:대로|로|길)\s*\d{1,4}(?!\d*\s*호?점)|(?:^|\s)[가-힣]{1,4}(?:시|군|구)\s+[가-힣]{1,5}(?:구|읍|면|동)(?:\s|$)/;
   const BRANCH_ONLY = /^[가-힣0-9]{1,12}(점|지점|직영점|본점|역점|호점|센터점)$/;
-  const HEADER_ANCHOR = /사업자|주소|대표|전화|tel|등록번호/i;
+  const HEADER_ANCHOR = /사업자|주소|대표|전화|te[l1]|등록번호/i;
+  // 로고가 영어로 찍힌 브랜드: 머리줄에 로고가 있으면 흐리게 읽힌 한글 이름을 바로잡음 (PC logo_fix 와 같음)
+  const LOGO = { parisbaguette: '파리바게뜨', touslesjours: '뚜레쥬르', starbucks: '스타벅스', momstouch: '맘스터치', lotteria: '롯데리아',
+    burgerking: '버거킹', mcdonald: '맥도날드', oliveyoung: '올리브영', homeplus: '홈플러스', paikdabang: '빽다방', compose: '컴포즈' };
+  function logoFix(name, head) {
+    const top = head.join(' ').toLowerCase().replace(/[^a-z]/g, '');
+    for (const [en, ko] of Object.entries(LOGO)) if (top.includes(en) && !name.includes(ko)) {
+      const ts = name.split(' '), i = ts.findIndex(t => Math.abs(t.length - ko.length) <= 1 && sim(t, ko) >= 0.5);
+      if (i >= 0) { ts[i] = ko; return ts.join(' '); }
+    }
+    return name;
+  }
   const SUFFIX_WORDS = ['편의점', '마트', '슈퍼', '식당', '카페', '커피', '약국', '주유소', '병원', '의원', '치과', '한의원', '센터', '상회', '상사',
     '스토어', '베이커리', '제과', '정육점', '분식', '반점', '치킨', '피자', '김밥', '국밥', '문구', '서점', '미용실', '세탁소', '마켓', '본점', '지점', '직영점'];
 
@@ -244,6 +300,10 @@ const RP = (() => {
     const toks = text.replace(/[^가-힣A-Za-z0-9&\-\s:]/g, ' ').split(/\s+/).filter(w => w &&
       !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w) && !/[가-힣]*\d+\s*(호점|차점|번가점)$/.test(w) &&
         !BRANDS.some(b => /\d/.test(b) && w.toLowerCase().includes(b.toLowerCase())))));   // 범어1호점·이마트24는 남김
+    for (let i = 0; i < toks.length; i++) {   // 한 글자만 틀리게 읽은 브랜드 (파리비게뜨 → 파리바게뜨)
+      const t = toks[i], b = t.length >= 5 && BRANDS.find(b => b.length === t.length && /^[가-힣]+$/.test(b) && [...b].filter((c, j) => c !== t[j]).length === 1);
+      if (b) toks[i] = b;
+    }
     while (toks.length && toks[0].length === 1 && !/[가-힣]/.test(toks[0])) toks.shift();
     let s = toks.join(' ');
     if (/^(?:[가-힣]\s)+[가-힣]$/.test(s)) s = s.replace(/\s/g, '');
@@ -317,6 +377,10 @@ const RP = (() => {
   }
   function pickStore(r, lines, cands, stores) {
     if (r.store_src === 'label' && r.store) return [r.store, '표기'];
+    if (r.store_src === 'tel' && r.store) {   // 처음 보는 가게면 사람 확인을 한 번 거침
+      const kb = r.bizOk ? (stores || {})[r.bizNo] : null;
+      return kb ? [kb, '사업자번호사전'] : [cleanStore(r.store) || r.store, '전표'];
+    }
     const anchor = lines.findIndex(l => HEADER_ANCHOR.test(strip(l.text)));
     const head = lines.slice(0, Math.max(anchor < 0 ? Math.min(6, lines.length) : anchor, 1));
     const all = cands.concat(head.map((l, i) => ({ text: l.text, conf: l.conf + (i === head.length - 1 && anchor >= 0 ? 0.15 : 0), src: '머리줄' })));   // 사업자·주소 줄 바로 위 가산
@@ -327,6 +391,7 @@ const RP = (() => {
     for (const c of all) { const [sc, s] = storeScore(c.text, c.conf); if (sc > 0) scored.push({ sc, s, src: c.src }); }
     for (const x of scored) x.total = x.sc + scored.filter(y => y !== x && sim(x.s, y.s) >= 0.5).reduce((a, y) => a + 2 * sim(x.s, y.s), 0);
     let best = scored.sort((a, b) => b.total - a.total)[0];
+    if (best) best.s = logoFix(best.s, head.map(l => l.text));
     stores = stores || {};
     if (best && best.total >= 3) {
       const kb = r.bizOk ? stores[r.bizNo] : null;
