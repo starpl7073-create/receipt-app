@@ -45,7 +45,7 @@ main{max-width:560px;margin:0 auto;padding:16px}
 </style>
 <header>
   <h1 data-i18n="app">영수증</h1>
-  <div class="who"><span id="who">찍고 → 원드라이브로 보내기</span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
+  <div class="who"><span id="who">찍고 → 원드라이브로 보내기</span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSb" type="button" aria-label="저장 로그인">☁</button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
 </header>
 <main>
   <div class="shoot">
@@ -156,6 +156,25 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 #curIn{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;color:var(--ink)}
 .conv{display:block;font-size:13px;color:var(--mute);font-weight:400;text-align:right}
 </style>
+  <dialog id="sbDlg">
+    <h2>바로 저장 로그인</h2>
+    <p id="sbState"></p>
+    <div id="sbForm">
+      <label for="sbEmail">이메일</label>
+      <input id="sbEmail" type="email" autocomplete="username" inputmode="email">
+      <label for="sbPw">비밀번호 (8자 이상)</label>
+      <input id="sbPw" type="password" autocomplete="current-password">
+      <div class="acts">
+        <button class="pri" id="sbIn" type="button">로그인</button>
+        <button id="sbUp" type="button">처음 가입</button>
+      </div>
+    </div>
+    <div class="acts">
+      <button id="sbOut" type="button" hidden>로그아웃</button>
+      <button id="sbClose" type="button">닫기</button>
+    </div>
+    <div class="msg" id="sbMsg"></div>
+  </dialog>
   <dialog id="langDlg">
     <h2 data-i18n="pickLang">언어를 골라 주세요</h2>
     <div class="langs" id="langList"></div>
@@ -175,6 +194,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 <script src="autocap.js?v=ac2"></script>
 <script src="ocr.js?v=row1"></script>
 <script src="linemodel.js?v=fix2"></script>
-<script src="app.js?v=ctx1"></script>
+<script src="sb.js?v=sb1"></script>
+<script src="app.js?v=sb1"></script>
 </body>
 </html>

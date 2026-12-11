@@ -108,13 +108,17 @@ async function qDel(id) { const d = await idb(); return new Promise(ok => { cons
 let flushing = false;
 async function flush() {
   if (flushing) return;
-  if (!(await accessToken())) { showQueue(); return; }   // 로그인 전이면 자동 업로드 안 함 (공유 버튼 사용)
+  const useSb = !!(await SB.token());   // 수퍼베이스 로그인돼 있으면 거기로 바로 저장
+  if (!useSb && !(await accessToken())) { showQueue(); return; }   // 로그인 전이면 자동 업로드 안 함 (공유 버튼 사용)
   flushing = true;
   try {
     for (const x of await qAll()) {
       try {
-        await uploadFile(x.id + '.jpg', x.blob, 'image/jpeg');
-        await uploadFile(x.id + '.json', new Blob([JSON.stringify(x.json)], { type: 'application/json' }), 'application/json');
+        if (useSb) await SB.save(x);
+        else {
+          await uploadFile(x.id + '.jpg', x.blob, 'image/jpeg');
+          await uploadFile(x.id + '.json', new Blob([JSON.stringify(x.json)], { type: 'application/json' }), 'application/json');
+        }
         await qDel(x.id);
         markUploaded(x.id, true);
       } catch (e) { markUploaded(x.id, false, e.message); break; }
@@ -339,7 +343,9 @@ async function confirmStore(nv) {
   lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), store: nv };
   lastItem.json.checks = lastItem.json.checks.filter(c => c[2] !== 'storeNew');
   lastItem.json.status = lastItem.json.checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
+  const queued = (await qAll()).some(q => q.id === lastItem.id);
   await qPut(lastItem);
+  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('상호 확인 저장', e); }); }   // 이미 올라간 영수증이면 고친 상호만 다시 저장
   const a = hist(); const h = a.find(x => x.id === lastItem.id); if (h) { h.store = nv; h.status = lastItem.json.status; ls.set('hist', a); drawHist(); }
 }
 function drawResult(r, checks, status, ocrText, ms) {
@@ -373,7 +379,9 @@ $('result').addEventListener('click', async e => {
   if (kind === '미분류') delete dict.cardKinds['끝:' + card.tail]; else dict.cardKinds['끝:' + card.tail] = kind;
   ls.set('dict', dict);
   card.kind = kind; lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), card_kind: kind };
+  const queued = (await qAll()).some(q => q.id === lastItem.id);
   await qPut(lastItem);
+  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('상호 확인 저장', e); }); }   // 이미 올라간 영수증이면 고친 상호만 다시 저장
   const a = hist(); for (const h of a) if (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail)) h.kind = kind;
   ls.set('hist', a); drawHist();
   $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
@@ -397,7 +405,9 @@ $('result').addEventListener('change', async e => {
   ls.set('dict', dict);
   r.category = nv; r.category_src = '사람확인'; r.account = CAT.ACCOUNT_MAP[nv] || '잡비';
   lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), category: nv };
+  const queued = (await qAll()).some(q => q.id === lastItem.id);
   await qPut(lastItem);
+  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('상호 확인 저장', e); }); }   // 이미 올라간 영수증이면 고친 상호만 다시 저장
   const a = hist(); const h = a.find(x => x.id === lastItem.id);
   if (h) { h.cat = nv; h.cats = { [nv]: +h.total || 0 }; ls.set('hist', a); drawHist(); }
   $('acct').textContent = (I18N.lang === 'ko' ? T('account', r.account) + ' · ' : '') + T('remembered');
@@ -447,12 +457,41 @@ $('btnSave').addEventListener('click', async () => {
   catch (e) { $('setupMsg').textContent = e.message; }
 });
 async function refreshWho() {
+  if (await SB.token()) {
+    try { const m = await SB.me(); $('who').textContent = `☁ ${m.name} · 바로 저장`; } catch (e) { $('who').textContent = e.message; }
+    return;
+  }
   const tok = await accessToken();
   if (!tok) { $('who').textContent = T('tagline'); return; }
   try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? T('inboxOn') : T('inboxOff')); }
   catch (e) { $('who').textContent = T('needLogin'); }
 }
 window.addEventListener('online', flush);
+
+// ===== 수퍼베이스 로그인 창 =====
+function drawSb() {
+  const on = !!SB.email();
+  $('sbState').textContent = on ? `로그인됨: ${SB.email()}` : '로그인하면 찍는 즉시 저장돼요.';
+  $('sbForm').hidden = on; $('sbOut').hidden = !on; $('sbMsg').textContent = '';
+}
+$('btnSb').addEventListener('click', () => { drawSb(); $('sbDlg').showModal(); });
+$('sbClose').addEventListener('click', () => $('sbDlg').close());
+async function sbDo(fn) {
+  const email = $('sbEmail').value.trim(), pw = $('sbPw').value;
+  if (!email || pw.length < 8) { $('sbMsg').textContent = '이메일과 8자 이상 비밀번호를 넣어 주세요.'; return; }
+  $('sbMsg').textContent = '확인 중…';
+  try {
+    const s = await fn(email, pw);
+    $('sbPw').value = '';
+    if (!s) { $('sbMsg').textContent = '확인 메일을 보냈어요. 메일의 링크를 누른 뒤 여기서 로그인해 주세요.'; return; }
+    const m = await SB.me();
+    drawSb(); $('sbMsg').textContent = `${m.name}님으로 저장해요.`;
+    refreshWho(); flush();
+  } catch (e) { $('sbMsg').textContent = e.message; }
+}
+$('sbIn').addEventListener('click', () => sbDo(SB.signIn));
+$('sbUp').addEventListener('click', () => sbDo(SB.signUp));
+$('sbOut').addEventListener('click', () => { SB.signOut(); drawSb(); refreshWho(); });
 
 // ===== 언어·통화 =====
 function drawLangDlg(sel) {
@@ -497,7 +536,8 @@ document.addEventListener('i18n', () => {
   drawHist(); showQueue();
   await handleRedirect();
   await refreshWho();
-  if (await accessToken()) {
+  if (await SB.token()) flush();
+  else if (await accessToken()) {
     if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
     syncDict(); flush();
   }
