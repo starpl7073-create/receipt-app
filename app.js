@@ -281,20 +281,24 @@ async function processFile(file, cap) {
     if (!window.KCH_OK) try { RP.setChains(await (await fetch('kchains.json?v=k1')).json()); window.KCH_OK = true; } catch (e) { console.warn('체인 사전', e); }   // 국내 체인 사전 (처음 한 번, 약 200KB)
     const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model), dict.stores);
     r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
+    // 영수증 전체를 보는 문맥 모델: 규칙이 못 찾은 합계·상호를 채우고, 다르면 계산이 맞는 쪽을 고름
+    let f = null;
+    try { await LM.load('line_model.json?v=lm1'); f = LM.fields(texts, RP.parseDate); RP.useContext(r, f, texts); } catch (e) { console.warn('문맥 모델', e); }
+    // 주소의 지역 이름과 전국 상가 이름으로 상호 글자 바로잡기 (융산대공원 → 울산대공원). 자료는 처음 한 번만 내려받음 (약 300KB)
+    try { if (!window.NAMES_OK) { RP.setNames(await (await fetch('nametri.json?v=n1')).json()); window.NAMES_OK = true; } RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
+    r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
     checks = RP.validate(r);
-    // 문맥 모델과 규칙의 판단이 다르면 '확인 필요'로 (어느 쪽이 맞는지는 PC·사람이 확인)
-    try {
-      await LM.load('line_model.json?v=lm1');
-      const f = LM.fields(texts, RP.parseDate);
+    // 그래도 다르면 표시 (어느 쪽이 맞는지는 PC·사람이 확인)
+    {
       if (f) {
         r.lm = { store: f.store || '', total: f.total ?? null, date: f.date || '' };
         if (f.total != null && r.total != null && f.total !== r.total) checks.push(['warn', `합계 판단이 엇갈림: 규칙 ${r.total} / 문맥 모델 ${f.total}`, 'lmTotal', [r.total, f.total]]);
         if (f.store && r.store && RP.sim(f.store, r.store) < 0.5) checks.push(['warn', `상호 판단이 엇갈림: 규칙 '${r.store}' / 문맥 모델 '${f.store}'`, 'lmStore', [r.store, f.store]]);
         if (f.date && r.date && f.date !== r.date) checks.push(['warn', `날짜 판단이 엇갈림: 규칙 ${r.date} / 문맥 모델 ${f.date}`, 'lmDate', [r.date, f.date]]);
       }
-    } catch (e) { console.warn('문맥 모델', e); }
+    }
   }
   // 사전 항목별 쓰인 횟수 기록 (나중에 안 쓰이는 항목을 폰 사전에서 뺄 근거, PC로 가는 결과에도 남김)
   const hit = r.dict_hit || (r.store_src === '체인사전' ? 'kchain:' + r.store : '');

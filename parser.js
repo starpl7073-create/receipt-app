@@ -413,6 +413,85 @@ const RP = (() => {
     return Math.min(Math.max(a ? a.y1 : H * 0.22, 0), H * 0.4);
   }
 
-  return { setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  // 규칙과 문맥 모델(영수증 전체를 보고 줄마다 역할을 정함)의 판단을 합친다.
+  // 규칙이 합계를 못 찾았으면 문맥 쪽을 쓰고, 둘이 다르면 품목 합·공급가+부가세로 계산이 맞는 쪽을 고른다. 계산이 안 맞으면 '통과'가 안 됨
+  function useContext(r, f, lines) {
+    if (!f || (lines.join('').match(/[가-힣]/g) || []).length < 15) return r;   // 국내 영수증으로 배운 모델이라 한글이 거의 없으면 안 씀
+    const net = r.items.reduce((a, it) => a + (+it.amount || 0), 0) - (+r.discount || 0);
+    const fits = t => (r.items.length > 0 && t === net) || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === t);
+    if (f.total > 0 && f.total !== r.total && ((!r.total && f.total_p >= 0.4) || (!fits(r.total) && fits(f.total)))) {
+      r.total_rule = r.total; r.total = f.total; r.total_src = '문맥'; r.totalSure = false;
+    }
+    if (!r.date && f.date) r.date = f.date;
+    // 상호: 규칙이 이름표·사전 없이 머리줄에서 짐작만 했는데 문맥 모델이 확신하는 다른 줄이 있으면 그 줄 (둘 다 사람 확인을 거침)
+    const guess = !r.store || /^(머리줄|추정)/.test(r.store_src || '');
+    if (guess && f.store && f.store_p >= (r.store ? 0.95 : 0.5) && sim(f.store, r.store || '') < 0.5 && storeScore(f.store, 1)[0] >= 3) {
+      r.store_rule = r.store; r.store = cleanStore(f.store); r.store_src = '문맥';
+    }
+    return r;
+  }
+
+  // ---------- 상호 글자 바로잡기 (PC name_fix.py 와 같은 계산): '융산대공원' → '울산대공원'
+  // 전국 상가 이름 275만 개의 세 글자 이음 횟수(nametri.json)로, 세상에 없는 이음을 모양이 비슷한 글자 하나로 바꿔 흔한 이음이 될 때만 고침
+  const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+  const G_CHO = ['ㄱㄲㅋ', 'ㄷㄸㅌㄹ', 'ㅂㅃㅍㅁ', 'ㅅㅆㅈㅉㅊ', 'ㅇㅎㅁ', 'ㅊㅎ'], G_JUNG = ['ㅗㅛㅜㅠㅡ', 'ㅏㅑㅣ', 'ㅓㅕㅣ', 'ㅐㅒㅔㅖ', 'ㅘㅚㅙ', 'ㅝㅟㅞ'];
+  let TRI = null, SYL = ''; const NEAR = new Map();
+  function setNames(j) {
+    TRI = new Map(); SYL = j.syl;
+    j.tri.forEach((s, lv) => { for (let i = 0; i < s.length; i += 3) TRI.set(s.substr(i, 3), j.level[lv]); });
+  }
+  function glyphCost(a, b) {
+    a = a.charCodeAt(0) - 0xAC00; b = b.charCodeAt(0) - 0xAC00;
+    if (!(a >= 0 && a < 11172 && b >= 0 && b < 11172)) return 9;
+    const c1 = CHO[Math.floor(a / 588)], c2 = CHO[Math.floor(b / 588)], v1 = JUNG[Math.floor(a % 588 / 28)], v2 = JUNG[Math.floor(b % 588 / 28)], f1 = a % 28, f2 = b % 28;
+    const grp = (G, x, y) => G.some(g => g.includes(x) && g.includes(y)) ? 0.5 : 2;
+    return (c1 !== c2 ? grp(G_CHO, c1, c2) : 0) + (v1 !== v2 ? grp(G_JUNG, v1, v2) : 0) + (f1 !== f2 ? (f1 && f2 ? 0.7 : 1.2) : 0);
+  }
+  function nearOf(ch) {
+    if (!NEAR.has(ch)) NEAR.set(ch, [...SYL].filter(c => c !== ch).map(c => [c, glyphCost(ch, c)]).filter(x => x[1] <= 1.5));
+    return NEAR.get(ch);
+  }
+  function fixName(name, places = []) {
+    if (!TRI) return name;
+    for (let t = 0; t < 2; t++) {
+      const idx = [...name].map((c, i) => /\s/.test(c) ? -1 : i).filter(i => i >= 0), p = ['^', ...idx.map(i => name[i]), '$'], cand = [], at = (q, j) => q.slice(j, j + 3).join('');
+      for (let k = 1; k < p.length - 1; k++) {
+        if (!/[가-힣]/.test(p[k])) continue;
+        const w = []; for (let j = Math.max(0, k - 2); j <= Math.min(k, p.length - 3); j++) w.push(j);
+        if (!w.length || w.some(j => TRI.has(at(p, j)))) continue;
+        for (const [c, d] of nearOf(p[k])) {
+          const q = p.slice(); q[k] = c;
+          const ns = w.map(j => TRI.get(at(q, j)) || 0), mx = Math.max(...ns), qs = q.join(''), ps = p.join('');
+          const local = places.some(x => qs.includes(x) && !ps.includes(x));
+          if (local ? mx >= 60 : idx.length >= 4 && ns.length >= 2 && Math.min(...ns) >= 20 && mx >= 300 && d <= 0.8)
+            cand.push([(local ? 2 : 0) + Math.min(mx, 5000) ** 0.25 / 4 - d, k - 1, c]);
+        }
+      }
+      cand.sort((a, b) => b[0] - a[0]);
+      if (!cand.length || (cand.length > 1 && cand[0][0] - cand[1][0] < 0.15)) break;
+      const i = idx[cand[0][1]]; name = name.slice(0, i) + cand[0][2] + name.slice(i + 1);
+    }
+    return name;
+  }
+  const SIDO = '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주'.split(' ');
+  function placesOf(text) {   // 영수증 주소의 시·도와 시·군 이름 (글자가 조금 틀려도)
+    const out = new Set();
+    for (const m of text.matchAll(/([가-힣]{2})\s*(?:광역시|특별시|특별자치시)/g)) {
+      const w = m[1], h = SIDO.find(x => x === w) || SIDO.find(x => [...x].filter((c, i) => c !== w[i]).length === 1 && [...x].reduce((a, c, i) => a + (c === w[i] ? 0 : glyphCost(c, w[i])), 0) <= 1.5);
+      if (h) out.add(h);
+    }
+    for (const m of text.matchAll(new RegExp('(?:^|[\\s:：])(' + SIDO.join('|') + ')\\s+[가-힣]{1,4}(?:시|군|구)(?=\\s)', 'g'))) out.add(m[1]);
+    for (const m of text.matchAll(/(?:^|\s)([가-힣]{2,4})(?:시|군)\s+[가-힣]{1,6}(?:구|읍|면|동|대로|로|길)/g)) if (!/광역|특별/.test(m[1])) out.add(m[1]);
+    return [...out];
+  }
+  // 사전·사업자번호로 확인된 상호는 두고, 나머지를 고치면 '글자보정'으로 표시 (사람 확인을 한 번 거침)
+  function fixStore(r, lines) {
+    if (!r.store || r.dict_hit || /사전|사람확인/.test(r.store_src || '')) return r;
+    const n = fixName(r.store, placesOf(lines.join('\n')));
+    if (n !== r.store) { r.store_read = r.store; r.store = n; r.store_src = '글자보정'; }
+    return r;
+  }
+
+  return { fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
