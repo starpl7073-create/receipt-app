@@ -489,6 +489,8 @@ async function sbDo(fn) {
     refreshWho(); flush();
   } catch (e) { $('sbMsg').textContent = e.message; }
 }
+$('sbKakao').addEventListener('click', () => SB.oauth('kakao'));
+$('sbGoogle').addEventListener('click', () => SB.oauth('google'));
 $('sbIn').addEventListener('click', () => sbDo(SB.signIn));
 $('sbUp').addEventListener('click', () => sbDo(SB.signUp));
 $('sbOut').addEventListener('click', () => { SB.signOut(); drawSb(); refreshWho(); });
@@ -535,6 +537,8 @@ document.addEventListener('i18n', () => {
   I18N.loadFx().then(drawHist);
   drawHist(); showQueue();
   await handleRedirect();
+  try { if (await SB.handleOAuth()) { drawSb(); $('sbDlg').showModal(); try { const m = await SB.me(); $('sbMsg').textContent = `${m.name}님으로 저장해요.`; } catch (e) { $('sbMsg').textContent = e.message; } } }
+  catch (e) { drawSb(); $('sbDlg').showModal(); $('sbMsg').textContent = e.message; }
   await refreshWho();
   if (await SB.token()) flush();
   else if (await accessToken()) {

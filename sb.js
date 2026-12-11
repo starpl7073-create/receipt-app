@@ -20,6 +20,23 @@ function keep(j) {
 }
 async function signIn(email, pw) { const s = keep(await auth('token?grant_type=password', { email, password: pw })); set('sb_me', null); return s; }
 async function signUp(email, pw) { const j = await auth('signup', { email, password: pw }); return keep(j); }   // 확인 메일이 오면 링크를 한 번 눌러야 함
+// 카카오·구글 로그인: 수퍼베이스가 그 회사 로그인 화면으로 보냈다가 이 앱 주소#access_token=... 으로 돌려줌
+function oauth(provider) {
+  const back = location.origin + location.pathname;
+  location.href = `${URL_}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(back)}`;
+}
+async function handleOAuth() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('error_description')) { history.replaceState(null, '', location.pathname); throw new Error('로그인 실패: ' + h.get('error_description')); }
+  if (!h.get('access_token')) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  const access = h.get('access_token');
+  let email = '';
+  try { const u = await (await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: 'Bearer ' + access } })).json(); email = u.email || (u.user_metadata && (u.user_metadata.name || u.user_metadata.full_name)) || ''; } catch (e) {}
+  set('sb_sess', { access, refresh: h.get('refresh_token'), exp: Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000, email });
+  set('sb_me', null);
+  return true;
+}
 function signOut() { set('sb_sess', null); set('sb_me', null); }
 let refreshing = null;
 async function token() {
@@ -76,5 +93,5 @@ async function save(x) {
   if (items.length) await api('/rest/v1/rc_receipt_items', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(items) });
   return rid;
 }
-return { signIn, signUp, signOut, token, me, save, email: () => (get('sb_sess') || {}).email || '' };
+return { signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '' };
 })();
