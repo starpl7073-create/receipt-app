@@ -571,7 +571,7 @@ $('btnSave').addEventListener('click', async () => {
 });
 async function refreshWho() {
   if (await SB.token()) {
-    try { const m = await SB.me(); $('who').textContent = '바로 저장 켜짐'; $('btnSb').textContent = (m.name || '나').slice(0, 2); } catch (e) { $('who').textContent = '등록 대기'; $('btnSb').textContent = '☁'; }
+    try { const m = await SB.me(); $('who').textContent = '바로 저장 켜짐'; $('btnSb').textContent = (m.name || '나').slice(0, 2); } catch (e) { $('who').textContent = e.code === 'NEED_JOIN' ? '동의 필요' : '연결 확인 중'; $('btnSb').textContent = '☁'; if (e.code === 'NEED_JOIN' && !$('langDlg').open) openSb(); }
     return;
   }
   $('btnSb').textContent = '☁';
@@ -585,9 +585,9 @@ window.addEventListener('online', flush);
 // ===== 수퍼베이스 로그인 창 (첫 화면 겸용) =====
 async function drawSb(msg) {
   const on = SB.signedIn();
-  $('sbForm').hidden = on; $('sbProf').hidden = !on;
+  $('sbForm').hidden = on; $('sbProf').hidden = !on; $('sbJoin').hidden = true;
   $('sbTitle').textContent = on ? '바로 저장' : '씀씀이';
-  $('sbSub').textContent = on ? '찍는 즉시 우리집 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
+  $('sbSub').textContent = on ? '찍는 즉시 내 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
   $('sbClose').textContent = '닫기';
   $('sbMsg').textContent = msg || '';
   if (!on) return;
@@ -596,8 +596,28 @@ async function drawSb(msg) {
   try {
     const m = await SB.me();
     $('sbName').textContent = m.name; $('sbAv').textContent = (m.name || '?').slice(0, 1); $('sbOn').hidden = false;
-  } catch (e) { $('sbName').textContent = mail || '로그인됨'; $('sbMsg').textContent = e.message; }
+    $('pTrain').checked = !!m.consent_train;
+  } catch (e) {
+    if (e.code === 'NEED_JOIN') {   // 첫 로그인: 동의 화면
+      $('sbProf').hidden = true; $('sbJoin').hidden = false;
+      $('sbTitle').textContent = '환영해요'; $('sbSub').textContent = '시작하기 전에 확인해 주세요';
+      if (!$('jName').value) $('jName').value = (await SB.profileName()) || '';
+      return;
+    }
+    $('sbName').textContent = mail || '로그인됨'; $('sbMsg').textContent = e.message;
+  }
 }
+$('jSvc').addEventListener('change', () => { $('jGo').disabled = !$('jSvc').checked; });
+$('jGo').addEventListener('click', async () => {
+  if (!$('jSvc').checked) return;
+  $('jGo').disabled = true; $('sbMsg').textContent = '준비 중…';
+  try { await SB.join($('jName').value.trim(), $('jTrain').checked); await drawSb(); refreshWho(); flush(); dCache = {}; drawDash(); }
+  catch (e) { $('sbMsg').textContent = e.message; $('jGo').disabled = false; }
+});
+$('pTrain').addEventListener('change', async e => {
+  try { const m = await SB.me(); await SB.join(m.name, e.target.checked); $('sbMsg').textContent = e.target.checked ? '고마워요! 다음 영수증부터 사진이 학습에 쓰여요.' : '이제 사진은 올리지 않아요. 인식 결과만 저장돼요.'; }
+  catch (err) { e.target.checked = !e.target.checked; $('sbMsg').textContent = err.message; }
+});
 function openSb(msg) { drawSb(msg); if (!$('sbDlg').open) $('sbDlg').showModal(); }
 // 로그인 전에는 전체 화면 로그인(닫기 없음), 로그인 후에는 내 계정 창
 function gate() {

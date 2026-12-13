@@ -53,14 +53,19 @@ async function api(path, opt = {}) {
   if (!res.ok) { let m = res.status; try { const j = await res.json(); m = j.message || j.error || m; } catch (e) {} throw new Error('수퍼베이스 오류: ' + m); }
   return res;
 }
-// 내 이름·가구 (관리자가 등록해 둔 사람만 저장 가능)
+// 내 이름·공간. 첫 로그인이면 동의 화면(join)을 먼저 거쳐야 함 → code NEED_JOIN
 async function me() {
   const c = get('sb_me'); if (c) return c;
   const s = get('sb_sess'); if (!s) return null;
   const uid = JSON.parse(atob((await token()).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
-  const rows = await (await api(`/rest/v1/rc_members?user_id=eq.${uid}&select=user_id,household_id,name`)).json();
-  if (!rows.length) throw new Error('가입은 됐어요. 가족(가구) 등록이 끝나면 바로 저장돼요. 등록을 부탁해 주세요' + (s.email ? ' (' + s.email + ')' : '') + '.');
+  const rows = await (await api(`/rest/v1/rc_members?user_id=eq.${uid}&select=user_id,household_id,name,consent_train`)).json();
+  if (!rows.length) { const e = new Error('처음 오셨네요. 동의하고 시작해 주세요.'); e.code = 'NEED_JOIN'; throw e; }
   set('sb_me', rows[0]); return rows[0];
+}
+// 첫 로그인 가입(혼자 쓰는 공간 자동 생성) 또는 학습 동의 바꾸기
+async function join(name, train) {
+  await api('/rest/v1/rpc/rc_join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_name: name || '', p_train: !!train }) });
+  set('sb_me', null); return me();
 }
 const int = v => (v == null || v === '' || isNaN(+v)) ? null : Math.round(+v);
 const day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
@@ -69,7 +74,7 @@ async function save(x) {
   const m = await me();
   const r = x.json.result || {}, card = r.card || {};
   let photo = null;
-  if (PHOTO === 'temp' && x.blob) {
+  if (PHOTO === 'temp' && x.blob && m.consent_train) {   // 사진은 학습 제공에 동의한 사람만 (운영자 PC로 옮겨진 뒤 서버에서 지움)
     photo = `${m.household_id}/${x.id}.jpg`;
     await api(`/storage/v1/object/rc-photos/${photo}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: x.blob });
   }
@@ -95,7 +100,8 @@ async function save(x) {
 }
 // 우리집 영수증 (기간). 통계용 칸만
 async function list(from, to) {
-  const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
+  const m = await me();   // 운영자 계정은 남의 것도 읽을 수 있으므로 내 공간만 꼭 걸러서
+  const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&household_id=eq.${m.household_id}&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
   return (await api('/rest/v1/rc_receipts?' + q)).json();
 }
 // 카드 종류 기억(우리집 공유): 카드사 + 앞자리 + 끝자리 -> 개인/법인
@@ -110,6 +116,8 @@ async function saveCard(c, kind, old = []) {
   await api('/rest/v1/rc_cards?on_conflict=household_id,company,head,last4', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ household_id: m.household_id, owner_id: m.user_id, company: c.co || '', head: c.head || '', last4: c.tail || '', kind }) });
 }
-async function members() { return (await api('/rest/v1/rc_members?select=user_id,name')).json(); }
-return { list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+async function members() { const m = await me(); return (await api(`/rest/v1/rc_members?household_id=eq.${m.household_id}&select=user_id,name`)).json(); }
+// 로그인한 사람 이름 (카카오·구글 프로필)
+async function profileName() { try { const u = await (await api('/auth/v1/user')).json(); const md = u.user_metadata || {}; return md.name || md.full_name || md.nickname || md.preferred_username || ''; } catch (e) { return ''; } }
+return { list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();
