@@ -241,14 +241,16 @@ $('dWho').addEventListener('click', e => { const b = e.target.closest('button');
 $('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawDash(); } });
 function drawHist() {
   drawStats();
-  const a = hist();
-  $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
+  const all = hist(), a = histAll ? all : all.slice(0, 5);
+  $('hist').innerHTML = (a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
     <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(I18N.kindName(h.kind)) + ')' : '') : ''} · ${h.status === '통과' ? T('pass') : T('needCheck')} · ${esc(upLabel(h.up))}</span>
     ${isWaiting(h.up) ? `<button type="button" class="send" data-id="${esc(h.id)}">${SB.signedIn() ? '다시 저장' : ready[h.id] ? T('sendNow') : T('send')}</button>` : ''}</div>`).join('')
-    : `<p class="empty">${esc(T('empty'))}</p>`;
+    : `<p class="empty">${esc(T('empty'))}</p>`) + (all.length > 5 ? `<button type="button" class="more" id="histMore">${histAll ? '접기' : `전체 보기 (${all.length}장)`}</button>` : '');
 }
+let histAll = false;
 
 $('hist').addEventListener('click', async e => {
+  if (e.target.id === 'histMore') { histAll = !histAll; return drawHist(); }
   const b = e.target.closest('.send'); if (!b) return;
   if (SB.signedIn()) { b.textContent = '저장하는 중…'; return flush(); }
   const id = b.dataset.id;
