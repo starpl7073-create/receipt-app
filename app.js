@@ -530,14 +530,24 @@ function drawBatchKinds(items) {
   box.hidden = !groups.size;
   if (!groups.size) return;
   box._groups = [...groups.values()];
-  box.innerHTML = `<b>카드 정리</b> <small>이번에 올린 ${items.length}장 중 처음 보는 카드만 모았어요. 기본은 개인으로 들어갔고, 법인이면 바꿔 주세요. 한 번 고르면 같은 카드 영수증에 모두 적용돼요.</small>` +
+  box.innerHTML = `<b>카드 정리</b> <small>이번에 올린 ${items.length}장 중 처음 보는 카드만 모았어요. 기본은 개인으로 들어갔고, 법인이면 바꿔 주세요. 한 번 고르면 같은 카드 영수증에 모두 적용돼요. 다 됐으면 완료를 눌러 주세요.</small>` +
     box._groups.map((g, i) => `<div class="bk"><span><b>${esc(g.label)}</b><br><small>${g.items.length}장 · ${moneyHtml(g.sum, g.cur)}</small></span>
-      <span class="seg">${['개인', '법인'].map(k => `<button type="button" data-g="${i}" data-kind="${k}" class="${k === '개인' ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>`).join('');
+      <span class="seg">${['개인', '법인'].map(k => `<button type="button" data-g="${i}" data-kind="${k}" class="${k === '개인' ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>`).join('') +
+    `<button type="button" id="bkDone" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;background:var(--g);color:#fff;border:1px solid var(--g);font-weight:700">완료</button>`;
 }
+// 완료: 고르지 않은 카드는 기본값(개인)으로 확정하고 카드 정리 칸을 닫음
+document.addEventListener('click', async e => {
+  if (e.target.id !== 'bkDone') return;
+  const box = $('batchKinds'); e.target.disabled = true; e.target.textContent = '저장하는 중…';
+  for (const g of box._groups || []) if (!g.picked) for (const it of g.items) await applyKind(it, '개인');
+  if (lastItem) { const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); }
+  box.hidden = true; box.innerHTML = ''; box._groups = [];
+});
 document.addEventListener('click', async e => {
   const b = e.target.closest('#batchKinds button[data-g]'); if (!b) return;
   const box = $('batchKinds'), g = box._groups[+b.dataset.g]; if (!g) return;
   b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  g.picked = b.dataset.kind;
   for (const it of g.items) await applyKind(it, b.dataset.kind);
   if (lastItem && g.items.includes(lastItem)) { const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); }
 });
