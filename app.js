@@ -239,18 +239,62 @@ $('dPrev').addEventListener('click', () => { dMonth = shiftYm(dMonth, -1); drawD
 $('dNext').addEventListener('click', () => { if (dMonth < nowYm()) { dMonth = shiftYm(dMonth, 1); drawDash(); } });
 $('dWho').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dWho = b.dataset.w; drawDash(); } });
 $('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawDash(); } });
+function histRow(h) {
+  return `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
+    <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) : ''} · ${esc(upLabel(h.up))}${h.err ? ' · ' + esc(h.err) : ''}</span>
+    <button type="button" class="send" data-id="${esc(h.id)}">${SB.signedIn() ? '다시 저장' : ready[h.id] ? T('sendNow') : T('send')}</button></div>`;
+}
+// 홈에는 아직 저장 안 된 것만. 찍은 영수증 전체는 '영수증함'(월별 폴더)에서
 function drawHist() {
   drawStats();
-  const all = hist(), a = histAll ? all : all.slice(0, 5);
-  $('hist').innerHTML = (a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
-    <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(I18N.kindName(h.kind)) + ')' : '') : ''} · ${h.status === '통과' ? T('pass') : T('needCheck')} · ${esc(upLabel(h.up))}</span>
-    ${isWaiting(h.up) ? `<button type="button" class="send" data-id="${esc(h.id)}">${SB.signedIn() ? '다시 저장' : ready[h.id] ? T('sendNow') : T('send')}</button>` : ''}</div>`).join('')
-    : `<p class="empty">${esc(T('empty'))}</p>`) + (all.length > 5 ? `<button type="button" class="more" id="histMore">${histAll ? '접기' : `전체 보기 (${all.length}장)`}</button>` : '');
+  const w = hist().filter(h => isWaiting(h.up));
+  $('histSec').hidden = !w.length;
+  $('hist').innerHTML = w.map(histRow).join('');
 }
-let histAll = false;
+
+// ===== 영수증함: 월 폴더 → 그 달 영수증 =====
+let bxMonth = null;
+async function boxRows() {
+  const to = new Date(), from = new Date(to.getFullYear() - 1, to.getMonth(), 1);
+  const f = ymOf(from) + '-01', t = ymOf(to) + '-31';
+  let rows = [];
+  if (SB.signedIn()) {
+    try { rows = (await SB.list(f, '9999-12-31')).map(r => ({ id: r.client_id, date: r.date, total: r.total, cur: r.currency, cat: r.category, store: r.store, card: r.card_company ? r.card_company + (r.card_last4 ? ' ' + r.card_last4 : '') : '', kind: r.card_kind })); }
+    catch (e) { $('bxBody').innerHTML = `<p class="empty">불러오기 실패: ${esc(e.message)}</p>`; return null; }
+  }
+  const have = new Set(rows.map(r => r.id));
+  return rows.concat(hist().filter(h => !have.has(h.id))).filter(r => r.total);
+}
+async function drawBox() {
+  $('bxBack').style.visibility = bxMonth ? 'visible' : 'hidden';
+  $('bxTitle').textContent = bxMonth ? I18N.monthLabel(bxMonth) : '영수증함';
+  $('bxBody').innerHTML = '<p class="empty">불러오는 중…</p>';
+  const rows = await boxRows(); if (!rows) return;
+  const m = v => esc(I18N.money(v, I18N.cur)), conv = r => I18N.convert(r.total, r.cur || 'KRW') || 0;
+  if (!bxMonth) {
+    const by = {};
+    for (const r of rows) { const k = (r.date || '').slice(0, 7) || '날짜 없음'; (by[k] = by[k] || []).push(r); }
+    const keys = Object.keys(by).sort().reverse();
+    $('bxBody').innerHTML = keys.length ? keys.map(k => { const a = by[k], sum = a.reduce((x, r) => x + conv(r), 0);
+      return `<button type="button" class="folder" data-m="${esc(k)}"><span class="ico">${k.length === 7 ? +k.slice(5) + '월' : '?'}</span><span><b>${esc(k.length === 7 ? I18N.monthLabel(k) : k)}</b><small>영수증 ${a.length}장</small></span><span class="amt">${m(sum)}</span></button>`; }).join('')
+      : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
+    return;
+  }
+  const a = rows.filter(r => ((r.date || '').slice(0, 7) || '날짜 없음') === bxMonth).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const sum = a.reduce((x, r) => x + conv(r), 0);
+  let html = `<div class="bx-sum"><b>${m(sum)}</b><small>영수증 ${a.length}장</small></div>`, day = '';
+  for (const r of a) {
+    if (r.date !== day) { day = r.date; html += `<div class="bx-day">${esc(day ? new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(day + 'T12:00')) : '날짜 없음')}</div>`; }
+    html += `<div class="bx-r"><span class="s">${esc(r.store || T('noStore'))}</span><span class="t">${moneyHtml(r.total, r.cur)}</span><span class="m">${esc(r.cat ? I18N.catName(r.cat) : '분류 없음')}${r.card ? ' · ' + esc(r.card) : ''}${r.kind && r.kind !== '미분류' ? ' · ' + esc(r.kind) : ''}</span></div>`;
+  }
+  $('bxBody').innerHTML = html;
+}
+$('btnBox').addEventListener('click', () => { bxMonth = null; $('boxDlg').showModal(); drawBox(); });
+$('bxBody').addEventListener('click', e => { const f = e.target.closest('.folder'); if (f) { bxMonth = f.dataset.m; drawBox(); $('boxDlg').scrollTop = 0; } });
+$('bxBack').addEventListener('click', () => { bxMonth = null; drawBox(); });
+$('bxClose').addEventListener('click', () => $('boxDlg').close());
 
 $('hist').addEventListener('click', async e => {
-  if (e.target.id === 'histMore') { histAll = !histAll; return drawHist(); }
   const b = e.target.closest('.send'); if (!b) return;
   if (SB.signedIn()) { b.textContent = '저장하는 중…'; return flush(); }
   const id = b.dataset.id;
