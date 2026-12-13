@@ -23,7 +23,7 @@ async function signUp(email, pw) { const j = await auth('signup', { email, passw
 // 카카오·구글 로그인: 수퍼베이스가 그 회사 로그인 화면으로 보냈다가 이 앱 주소#access_token=... 으로 돌려줌
 function oauth(provider) {
   const back = location.origin + location.pathname;
-  location.href = `${URL_}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(back)}`;
+  location.href = `${URL_}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(back)}&prompt=select_account`;
 }
 async function handleOAuth() {
   const h = new URLSearchParams(location.hash.slice(1));
