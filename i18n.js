@@ -38,7 +38,7 @@ const KIND_NAMES = {
 // 문구: 문자열 또는 (값...) => 문자열
 const S = {
   ko: {
-    app: '씀씀이', retry: '다른 언어 모델로 다시 읽는 중…', badPhoto: '사진을 열 수 없어요', tagline: '찍으면 바로 저장', setup: '설정', shoot: '영수증 찍기', shootSub: '자동으로 반듯하게', lib: '사진첩에서',
+    app: '씀씀이', retry: '다른 언어 모델로 다시 읽는 중…', badPhoto: '사진을 열 수 없어요', tagline: '찍으면 바로 저장', setup: '설정', shoot: '촬영', shootSub: '자동으로 반듯하게', lib: '사진첩에서',
     dictBtn: 'PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)', firstModel: '처음 한 번은 인식 모델(약 20MB)을 내려받아요.',
     statsTitle: '카테고리별 지출', statsSub: '이 폰에서 찍은 영수증', prev: '이전 달', next: '다음 달',
     recent: '최근 영수증', empty: '아직 찍은 영수증이 없어요.', monthEmpty: '이 달에 찍은 영수증이 없어요.',
