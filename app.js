@@ -468,14 +468,26 @@ async function refreshWho() {
 }
 window.addEventListener('online', flush);
 
-// ===== 수퍼베이스 로그인 창 =====
-function drawSb() {
-  const on = !!SB.email();
-  $('sbState').textContent = on ? `로그인됨: ${SB.email()}` : '로그인하면 찍는 즉시 저장돼요.';
-  $('sbForm').hidden = on; $('sbOut').hidden = !on; $('sbMsg').textContent = '';
+// ===== 수퍼베이스 로그인 창 (첫 화면 겸용) =====
+async function drawSb(msg) {
+  const on = SB.signedIn();
+  $('sbForm').hidden = on; $('sbProf').hidden = !on;
+  $('sbTitle').textContent = on ? '바로 저장' : '영수증';
+  $('sbSub').textContent = on ? '찍는 즉시 우리집 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
+  $('sbClose').textContent = on ? '닫기' : '나중에 할게요';
+  $('sbMsg').textContent = msg || '';
+  if (!on) return;
+  const mail = SB.email();
+  $('sbMail').textContent = mail; $('sbName').textContent = '확인 중…'; $('sbAv').textContent = '☁'; $('sbOn').hidden = true;
+  try {
+    const m = await SB.me();
+    $('sbName').textContent = m.name; $('sbAv').textContent = (m.name || '?').slice(0, 1); $('sbOn').hidden = false;
+  } catch (e) { $('sbName').textContent = mail || '로그인됨'; $('sbMsg').textContent = e.message; }
 }
-$('btnSb').addEventListener('click', () => { drawSb(); $('sbDlg').showModal(); });
-$('sbClose').addEventListener('click', () => $('sbDlg').close());
+function openSb(msg) { drawSb(msg); if (!$('sbDlg').open) $('sbDlg').showModal(); }
+$('btnSb').addEventListener('click', () => openSb());
+$('sbClose').addEventListener('click', () => { try { localStorage.setItem('sbSkip', '1'); } catch (e) {} $('sbDlg').close(); });
+$('sbGo').addEventListener('click', () => $('sbDlg').close());
 async function sbDo(fn) {
   const email = $('sbEmail').value.trim(), pw = $('sbPw').value;
   if (!email || pw.length < 8) { $('sbMsg').textContent = '이메일과 8자 이상 비밀번호를 넣어 주세요.'; return; }
@@ -484,9 +496,7 @@ async function sbDo(fn) {
     const s = await fn(email, pw);
     $('sbPw').value = '';
     if (!s) { $('sbMsg').textContent = '확인 메일을 보냈어요. 메일의 링크를 누른 뒤 여기서 로그인해 주세요.'; return; }
-    const m = await SB.me();
-    drawSb(); $('sbMsg').textContent = `${m.name}님으로 저장해요.`;
-    refreshWho(); flush();
+    await drawSb(); refreshWho(); flush();
   } catch (e) { $('sbMsg').textContent = e.message; }
 }
 $('sbKakao').addEventListener('click', () => SB.oauth('kakao'));
@@ -537,8 +547,11 @@ document.addEventListener('i18n', () => {
   I18N.loadFx().then(drawHist);
   drawHist(); showQueue();
   await handleRedirect();
-  try { if (await SB.handleOAuth()) { drawSb(); $('sbDlg').showModal(); try { const m = await SB.me(); $('sbMsg').textContent = `${m.name}님으로 저장해요.`; } catch (e) { $('sbMsg').textContent = e.message; } } }
-  catch (e) { drawSb(); $('sbDlg').showModal(); $('sbMsg').textContent = e.message; }
+  try { if (await SB.handleOAuth()) openSb(); }
+  catch (e) { openSb(e.message); }
+  // 첫 실행: 언어 고른 뒤(또는 이미 골랐으면 바로) 시작 화면
+  const firstSb = () => { if (!SB.signedIn() && !localStorage.getItem('sbSkip') && !$('sbDlg').open) openSb(); };
+  if ($('langDlg').open) $('langDlg').addEventListener('close', firstSb, { once: true }); else firstSb();
   await refreshWho();
   if (await SB.token()) flush();
   else if (await accessToken()) {

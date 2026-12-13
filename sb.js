@@ -59,7 +59,7 @@ async function me() {
   const s = get('sb_sess'); if (!s) return null;
   const uid = JSON.parse(atob((await token()).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
   const rows = await (await api(`/rest/v1/rc_members?user_id=eq.${uid}&select=user_id,household_id,name`)).json();
-  if (!rows.length) throw new Error('아직 등록되지 않은 계정이에요 (' + (s.email || '') + '). 관리자에게 등록을 부탁해 주세요.');
+  if (!rows.length) throw new Error('가입은 됐어요. 가족(가구) 등록이 끝나면 바로 저장돼요. 등록을 부탁해 주세요' + (s.email ? ' (' + s.email + ')' : '') + '.');
   set('sb_me', rows[0]); return rows[0];
 }
 const int = v => (v == null || v === '' || isNaN(+v)) ? null : Math.round(+v);
@@ -93,5 +93,5 @@ async function save(x) {
   if (items.length) await api('/rest/v1/rc_receipt_items', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(items) });
   return rid;
 }
-return { signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '' };
+return { signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();
