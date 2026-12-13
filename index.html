@@ -30,18 +30,31 @@ button:focus-visible,input:focus-visible{outline:3px solid #7fc8a9;outline-offse
 <style>
 header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header h1{font-size:22px;margin:0;letter-spacing:-.02em;white-space:nowrap}
-header .who{font-size:13px;color:#cfe6dc;text-align:right}
-header button{min-height:36px;margin-left:6px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
+header .who{font-size:12px;color:#cfe6dc;display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:nowrap;white-space:nowrap}
+header .who #who{overflow:hidden;text-overflow:ellipsis}
+header button{min-height:36px;margin-left:0;padding:0 12px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
 main{max-width:560px;margin:0 auto;padding:16px}
-.shoot{display:grid;grid-template-columns:2fr 1fr;gap:10px}
-.shoot label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border-radius:16px;font-weight:700;font-size:18px;cursor:pointer;background:var(--g);color:#fff}
-.shoot label.alt{background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:15px;font-weight:600}
+.shoot{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:10px}
+.shoot .camBtn{display:flex;align-items:center;gap:14px;min-height:92px;padding:0 16px 0 14px;border:0;border-radius:22px;text-align:left;color:#fff;
+  background:radial-gradient(120% 140% at 0% 0%,#0b6a58 0%,#00463c 55%,#003129 100%);box-shadow:0 10px 24px -10px #00463c99,inset 0 1px 0 #ffffff22}
+.shoot .camBtn:active{transform:scale(.985)}
+.shoot .ico{display:grid;place-items:center;width:54px;height:54px;border-radius:16px;background:#ffffff1f;flex:none}
+.shoot .ico svg{width:28px;height:28px}
+.shoot .tx{display:flex;flex-direction:column;gap:2px;flex:1}
+.shoot .tx b{font-size:19px;letter-spacing:-.02em}
+.shoot .tx small{font-size:13px;color:#cfe6dc;font-weight:500;word-break:keep-all}
+.shoot .go{font-size:28px;line-height:1;color:#ffffff99}
+.shoot label.alt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:92px;border-radius:22px;cursor:pointer;
+  background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:13px;font-weight:700;text-align:center}
+.shoot label.alt .ico{width:40px;height:40px;border-radius:12px;background:var(--lime);color:var(--g)}
+@media (prefers-color-scheme:dark){.shoot label.alt .ico{color:#a8dd8f}}
+.shoot label.alt .ico svg{width:22px;height:22px}
 .shoot input{display:none}
-.shoot .camBtn{min-height:64px;border-radius:16px;font-weight:700;font-size:18px;background:var(--g);color:#fff;border:0}
-.status{margin:12px 2px 0;font-size:14px;color:var(--mute);min-height:1.5em}
+.shoot button:disabled,.shoot :has(input:disabled){opacity:.55}
+.status{margin:10px 4px 0;font-size:13px;color:var(--mute);min-height:1.5em}
 .dictbtn{display:block;margin-top:10px;font-size:13px;color:var(--mute);text-decoration:underline;cursor:pointer}
 .dictbtn input{display:none}
-.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar{height:3px;border-radius:2px;background:var(--line);overflow:hidden;margin:6px 4px 0}
 .bar i{display:block;height:100%;width:0;background:#2f8f6f;transition:width .2s}
 </style>
 <header>
@@ -50,8 +63,8 @@ main{max-width:560px;margin:0 auto;padding:16px}
 </header>
 <main>
   <div class="shoot">
-    <button type="button" id="btnCam" class="camBtn" data-i18n="shoot">📷 영수증 찍기</button><input id="cam" type="file" accept="image/*" capture="environment" hidden>
-    <label class="alt" data-i18n="lib">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
+    <button type="button" id="btnCam" class="camBtn"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.2-1.8A1.5 1.5 0 0 1 10.55 3.5h2.9a1.5 1.5 0 0 1 1.25.7L15.9 6h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12.3" r="3.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span><span class="tx"><b data-i18n="shoot">영수증 찍기</b><small data-i18n="shootSub">자동으로 반듯하게</small></span><span class="go" aria-hidden="true">›</span></button><input id="cam" type="file" accept="image/*" capture="environment" hidden>
+    <label class="alt"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="9.5" r="1.7" fill="currentColor"/><path d="M4 17l5-5 3.5 3.5L15 13l5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></span><span data-i18n="lib">사진첩에서</span><input id="lib" type="file" accept="image/*" multiple></label>
   </div>
   <label class="dictbtn" hidden data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
   <p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p>
@@ -277,7 +290,7 @@ body.locked main,body.locked header .who{visibility:hidden}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-<script src="i18n.js?v=sb1"></script>
+<script src="i18n.js?v=ui2"></script>
 <script src="parser.js?v=ctx1"></script>
 <script src="foreign.js?v=fix7"></script>
 <script src="categories.js?v=row1"></script>
@@ -286,6 +299,6 @@ body.locked main,body.locked header .who{visibility:hidden}
 <script src="ocr.js?v=row1"></script>
 <script src="linemodel.js?v=fix2"></script>
 <script src="sb.js?v=sb6"></script>
-<script src="app.js?v=dash1"></script>
+<script src="app.js?v=ui2"></script>
 </body>
 </html>
