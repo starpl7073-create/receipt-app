@@ -453,6 +453,17 @@ const RP = (() => {
   }
   function fixName(name, places = []) {
     if (!TRI) return name;
+    // 지점 이름이 붙어 있으면(와우양끄치달동점) 가게 이름과 지점을 나눠서 고침 → '와우양꼬치 달동점'
+    if (/점$/.test(name) && !/\s/.test(name)) for (let n = 2; n <= 5; n++) {
+      const head = name.slice(0, -(n + 1)), tail = name.slice(-(n + 1));
+      if ([...head].length < 3 || !/^[가-힣]+점$/.test(tail)) continue;
+      const f = fixName0(head, places);
+      if (f !== head && known(f + tail) >= known(name) + 2) return f + ' ' + tail;   // 고친 뒤 이름 전체가 더 '있을 법한' 이음이 될 때만
+    }
+    return fixName0(name, places);
+  }
+  function known(str) { const p = ['^', ...str.replace(/\s/g, ''), '$']; let n = 0; for (let j = 0; j + 3 <= p.length; j++) if (TRI.has(p.slice(j, j + 3).join(''))) n++; return n; }
+  function fixName0(name, places = []) {
     for (let t = 0; t < 2; t++) {
       const idx = [...name].map((c, i) => /\s/.test(c) ? -1 : i).filter(i => i >= 0), p = ['^', ...idx.map(i => name[i]), '$'], cand = [], at = (q, j) => q.slice(j, j + 3).join('');
       for (let k = 1; k < p.length - 1; k++) {
