@@ -478,8 +478,13 @@ $('result').addEventListener('click', async e => {
   if (e.target.id === 'btnShare' && lastItem) return shareItem(lastItem);
   if (e.target.id === 'btnStoreOk' && lastItem) { const v = ($('storeIn').value || '').trim(); if (!v) return; await confirmStore(v); const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); return; }
   const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
-  // 카드 종류 정하기 -> 이 카드(앞자리·끝자리)는 앞으로 계속 이 종류. 앞만/끝만 보인 기록이 같은 카드면 하나로 합침
-  const kind = b.dataset.kind, res = lastItem.json.result, card = res.card = res.card || {};
+  await applyKind(lastItem, b.dataset.kind);
+  const nc = $('newCard'); if (nc) nc.remove();
+  $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+});
+// 카드 종류 정하기 -> 이 카드(앞자리·끝자리)는 앞으로 계속 이 종류. 앞만/끝만 보인 기록이 같은 카드면 하나로 합침
+async function applyKind(item, kind) {
+  const res = item.json.result, card = res.card = res.card || {};
   const hasNo = !!(card.tail || card.head);   // 번호를 못 읽었으면 이 영수증에만 적용 (카드 기억은 안 함)
   const dict = ls.get('dict', { stores: {}, corrections: {} }); const kinds = dict.cardKinds = dict.cardKinds || {};
   if (hasNo) {
@@ -491,14 +496,40 @@ $('result').addEventListener('click', async e => {
   const a0 = hist(); for (const h of a0) if (h.cardo ? CAT.cardSame(h.cardo, merged) : (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail))) h.kind = kind;
   ls.set('hist', a0);
   }
-  card.kind = kind; lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), card_kind: kind };
-  const queued = (await qAll()).some(q => q.id === lastItem.id);
-  await qPut(lastItem);
-  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('카드 종류 저장', e); }); }
-  const a = hist(); const me = a.find(x => x.id === lastItem.id); if (me) me.kind = kind;
+  card.kind = kind; item.json.confirmed = { ...(item.json.confirmed || {}), card_kind: kind };
+  const queued = (await qAll()).some(q => q.id === item.id);
+  await qPut(item);
+  if (!queued && await SB.token()) { await qDel(item.id); SB.save({ ...item, blob: null }).catch(e => { qPut(item); console.warn('카드 종류 저장', e); }); }
+  const a = hist(); const me = a.find(x => x.id === item.id); if (me) me.kind = kind;
   ls.set('hist', a); drawHist();
-  const nc = $('newCard'); if (nc) nc.remove();
-  $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+}
+// 여러 장을 한꺼번에 올렸을 때: 개인/법인을 모르는 카드를 카드별로 묶어 한 번씩만 물어봄
+const kindKnown = it => ['개인', '법인'].includes(((it.json.result || {}).card || {}).kind);
+function drawBatchKinds(items) {
+  const box = $('batchKinds'); if (!box) return;
+  const groups = new Map();
+  for (const it of items) {
+    if (kindKnown(it)) continue;
+    const c = (it.json.result || {}).card || {};
+    const has = !!(c.tail || c.head);
+    let key = has ? CAT.cardKey({ co: c.co || CAT.coKey(c.name), head: c.head || '', tail: c.tail || '' }) : 'none';
+    if (has) for (const k of groups.keys()) if (k !== 'none' && CAT.cardSame(CAT.cardFromKey(k), CAT.cardFromKey(key))) { key = k; break; }
+    if (!groups.has(key)) groups.set(key, { label: has ? (c.label || c.name || '카드') : '카드번호 못 읽은 영수증', items: [], sum: 0, cur: (it.json.result || {}).currency || 'KRW' });
+    const g = groups.get(key); g.items.push(it); g.sum += +((it.json.result || {}).total) || 0;
+  }
+  box.hidden = !groups.size;
+  if (!groups.size) return;
+  box._groups = [...groups.values()];
+  box.innerHTML = `<b>카드 정리</b> <small>이번에 올린 ${items.length}장 중 개인/법인을 모르는 것만 모았어요. 한 번 고르면 같은 카드 영수증에 모두 적용돼요.</small>` +
+    box._groups.map((g, i) => `<div class="bk"><span><b>${esc(g.label)}</b><br><small>${g.items.length}장 · ${moneyHtml(g.sum, g.cur)}</small></span>
+      <span class="seg">${['개인', '법인'].map(k => `<button type="button" data-g="${i}" data-kind="${k}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>`).join('');
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('#batchKinds button[data-g]'); if (!b) return;
+  const box = $('batchKinds'), g = box._groups[+b.dataset.g]; if (!g) return;
+  b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  for (const it of g.items) await applyKind(it, b.dataset.kind);
+  if (lastItem && g.items.includes(lastItem)) { const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); }
 });
 // 가게 이름 고치기 -> 폰 사전에 기억 + PC로 보낼 결과에 '사람이 확인한 값'으로 표시
 $('result').addEventListener('change', async e => {
@@ -543,11 +574,15 @@ $('dictFile').addEventListener('change', async e => {
 
 async function runFiles(files, cap) {
   $('cam').disabled = $('lib').disabled = $('btnCam').disabled = true;
+  const done = [];
+  if ($('batchKinds')) $('batchKinds').hidden = true;
   try {
     for (let i = 0; i < files.length; i++) {   // 한 장씩 차례로 읽고, 장마다 따로 저장·업로드
       batchTag = files.length > 1 ? `${i + 1}/${files.length} · ` : '';
-      try { await processFile(files[i], cap ? { ...cap } : null); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+      lastItem = null;
+      try { await processFile(files[i], cap ? { ...cap } : null); if (lastItem) done.push(lastItem); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
     }
+    if (files.length > 1) drawBatchKinds(done);
   } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = $('btnCam').disabled = false; $('cam').value = $('lib').value = ''; }
 }
 $('cam').addEventListener('change', e => e.target.files.length && runFiles([...e.target.files], { mode: 'basic' }));
