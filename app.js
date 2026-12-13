@@ -380,7 +380,7 @@ async function processFile(file, cap) {
     r = FP.parse(texts); r.store_src = r.store ? '해외' : '';
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
-    r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
+    r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
     checks = FP.validate(r);
   } else {
     r = RP.parse(fixed); r.currency = 'KRW';
@@ -394,7 +394,7 @@ async function processFile(file, cap) {
     try { if (!window.NAMES_OK) { RP.setNames(await (await fetch('nametri.json?v=n1')).json()); window.NAMES_OK = true; } RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
-    r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {});
+    r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
     checks = RP.validate(r);
     // 그래도 다르면 표시 (어느 쪽이 맞는지는 PC·사람이 확인)
     {
@@ -461,8 +461,8 @@ function drawResult(r, checks, status, ocrText, ms) {
       <span class="acct" id="acct">${I18N.lang === 'ko' ? esc(T('account', r.account || '')) : ''}</span></div>
     <div class="cardline"><span class="cl">${esc(T('card', r.card && r.card.label || T('unknown')))}</span>
       <span class="seg" id="kindSeg">${['개인', '법인'].map(k => `<button type="button" data-kind="${k}" class="${r.card && r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>
-    ${!(r.card && (r.card.tail || r.card.head)) && !(r.card && ['개인', '법인'].includes(r.card.kind)) ? `<div class="acct">${esc(T('noTail'))}</div>` : ''}
-    ${!(r.card && ['개인', '법인'].includes(r.card.kind)) ? `<div class="newcard" id="newCard">${r.card && (r.card.tail || r.card.head) ? '처음 보는 카드예요. <b>개인</b>인지 <b>법인</b>인지 골라 주세요. 다음부터는 자동으로 알아봐요.' : '카드번호를 못 읽었어요. 이 영수증이 <b>개인</b>인지 <b>법인</b>인지 골라 주세요.'}</div>` : ''}
+    ${!(r.card && (r.card.tail || r.card.head)) && !(r.card && ['개인', '법인'].includes(r.card.kind) && !r.card.kindAuto) ? `<div class="acct">${esc(T('noTail'))}</div>` : ''}
+    ${!(r.card && ['개인', '법인'].includes(r.card.kind)) || r.card.kindAuto ? `<div class="newcard" id="newCard">${r.card && (r.card.tail || r.card.head) ? '처음 보는 카드라 <b>개인</b>으로 넣었어요. <b>법인</b> 카드면 위에서 바꿔 주세요. 한 번 고르면 다음부터 자동이에요.' : '카드번호를 못 읽어서 <b>개인</b>으로 넣었어요. <b>법인</b>이면 위에서 바꿔 주세요.'}</div>` : ''}
     <div class="meta">${esc(r.date || T('noDate'))} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(I18N.catName(it.category))}</span>` : ''}</td><td class="q">${it.unit ? esc(I18N.num(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(I18N.money(it.amount, cur))}</td></tr>`).join('') || `<tr><td class="empty">${esc(T('noItems'))}</td></tr>`}</table>
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
@@ -482,6 +482,8 @@ $('result').addEventListener('click', async e => {
   const nc = $('newCard'); if (nc) nc.remove();
   $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
 });
+// 모르는 카드는 기본 '개인'으로 저장하고, 사용자가 법인으로 바꿀 수 있게 표시만 함
+function defKind(c) { if (c && !['개인', '법인'].includes(c.kind)) { c.kind = '개인'; c.kindAuto = true; } return c; }
 // 카드 종류 정하기 -> 이 카드(앞자리·끝자리)는 앞으로 계속 이 종류. 앞만/끝만 보인 기록이 같은 카드면 하나로 합침
 async function applyKind(item, kind) {
   const res = item.json.result, card = res.card = res.card || {};
@@ -496,7 +498,7 @@ async function applyKind(item, kind) {
   const a0 = hist(); for (const h of a0) if (h.cardo ? CAT.cardSame(h.cardo, merged) : (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail))) h.kind = kind;
   ls.set('hist', a0);
   }
-  card.kind = kind; item.json.confirmed = { ...(item.json.confirmed || {}), card_kind: kind };
+  card.kind = kind; delete card.kindAuto; item.json.confirmed = { ...(item.json.confirmed || {}), card_kind: kind };
   const queued = (await qAll()).some(q => q.id === item.id);
   await qPut(item);
   if (!queued && await SB.token()) { await qDel(item.id); SB.save({ ...item, blob: null }).catch(e => { qPut(item); console.warn('카드 종류 저장', e); }); }
@@ -504,7 +506,7 @@ async function applyKind(item, kind) {
   ls.set('hist', a); drawHist();
 }
 // 여러 장을 한꺼번에 올렸을 때: 개인/법인을 모르는 카드를 카드별로 묶어 한 번씩만 물어봄
-const kindKnown = it => ['개인', '법인'].includes(((it.json.result || {}).card || {}).kind);
+const kindKnown = it => { const c = (it.json.result || {}).card || {}; return ['개인', '법인'].includes(c.kind) && !c.kindAuto; };
 function drawBatchKinds(items) {
   const box = $('batchKinds'); if (!box) return;
   const groups = new Map();
@@ -520,9 +522,9 @@ function drawBatchKinds(items) {
   box.hidden = !groups.size;
   if (!groups.size) return;
   box._groups = [...groups.values()];
-  box.innerHTML = `<b>카드 정리</b> <small>이번에 올린 ${items.length}장 중 개인/법인을 모르는 것만 모았어요. 한 번 고르면 같은 카드 영수증에 모두 적용돼요.</small>` +
+  box.innerHTML = `<b>카드 정리</b> <small>이번에 올린 ${items.length}장 중 처음 보는 카드만 모았어요. 기본은 개인으로 들어갔고, 법인이면 바꿔 주세요. 한 번 고르면 같은 카드 영수증에 모두 적용돼요.</small>` +
     box._groups.map((g, i) => `<div class="bk"><span><b>${esc(g.label)}</b><br><small>${g.items.length}장 · ${moneyHtml(g.sum, g.cur)}</small></span>
-      <span class="seg">${['개인', '법인'].map(k => `<button type="button" data-g="${i}" data-kind="${k}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>`).join('');
+      <span class="seg">${['개인', '법인'].map(k => `<button type="button" data-g="${i}" data-kind="${k}" class="${k === '개인' ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>`).join('');
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('#batchKinds button[data-g]'); if (!b) return;
