@@ -580,7 +580,7 @@ window.addEventListener('online', flush);
 async function drawSb(msg) {
   const on = SB.signedIn();
   $('sbForm').hidden = on; $('sbProf').hidden = !on;
-  $('sbTitle').textContent = on ? '바로 저장' : '영수증';
+  $('sbTitle').textContent = on ? '바로 저장' : '씀씀이';
   $('sbSub').textContent = on ? '찍는 즉시 우리집 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
   $('sbClose').textContent = '닫기';
   $('sbMsg').textContent = msg || '';

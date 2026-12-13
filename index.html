@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Receipts">
+<meta name="apple-mobile-web-app-title" content="씀씀이">
 <meta name="theme-color" content="#00463c">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>영수증</title>
+<title>씀씀이</title>
 <style>
 /* VOICE: 매일 쓰는 도구, 군더더기 없이
    IDEA: 감열지 영수증 한 장이 찍히자마자 정리되어 나오는 계산대
@@ -59,7 +59,7 @@ main{padding-bottom:calc(130px + env(safe-area-inset-bottom))!important}
 .bar i{display:block;height:100%;width:0;background:#2f8f6f;transition:width .2s}
 </style>
 <header>
-  <h1 data-i18n="app">영수증</h1>
+  <h1 data-i18n="app">씀씀이</h1>
   <div class="who"><span id="who"></span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSb" type="button" aria-label="내 계정">☁</button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
 </header>
 <main>
@@ -277,7 +277,7 @@ body.locked main,body.locked header .who{visibility:hidden}
   <dialog id="sbDlg">
     <div class="welcome">
       <img src="icon-192.png" alt="">
-      <h2 id="sbTitle" tabindex="-1" autofocus>영수증</h2>
+      <h2 id="sbTitle" tabindex="-1" autofocus>씀씀이</h2>
       <p class="sub" id="sbSub">찍으면 바로 정리되는 가계부·경비 앱</p>
       <div id="sbForm">
         <ul class="perks">
@@ -321,7 +321,7 @@ body.locked main,body.locked header .who{visibility:hidden}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-<script src="i18n.js?v=ui2"></script>
+<script src="i18n.js?v=ssm1"></script>
 <script src="parser.js?v=ctx1"></script>
 <script src="foreign.js?v=fix7"></script>
 <script src="categories.js?v=card1"></script>
@@ -330,6 +330,6 @@ body.locked main,body.locked header .who{visibility:hidden}
 <script src="ocr.js?v=row1"></script>
 <script src="linemodel.js?v=fix2"></script>
 <script src="sb.js?v=card1"></script>
-<script src="app.js?v=card1"></script>
+<script src="app.js?v=ssm1"></script>
 </body>
 </html>
