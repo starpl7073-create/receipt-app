@@ -93,5 +93,11 @@ async function save(x) {
   if (items.length) await api('/rest/v1/rc_receipt_items', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(items) });
   return rid;
 }
-return { signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+// 우리집 영수증 (기간). 통계용 칸만
+async function list(from, to) {
+  const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
+  return (await api('/rest/v1/rc_receipts?' + q)).json();
+}
+async function members() { return (await api('/rest/v1/rc_members?select=user_id,name')).json(); }
+return { list, members, signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();

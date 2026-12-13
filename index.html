@@ -17,6 +17,7 @@
    LAYOUT: 한 열, 폰 우선 */
 :root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1513);--card:light-dark(#fff,#16211d);--ink:light-dark(#13201b,#e8efeb);--mute:light-dark(#5d6c66,#9cb0a7);--line:light-dark(#dde5e1,#25332e);--g:#00463c;--lime:light-dark(#e6f5c8,#1f3324);--coral:#ff6f59;--amber:light-dark(#fff4dc,#33290f)}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
 button,input{font:inherit;color:inherit}
 button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer}
@@ -28,7 +29,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #7fc8a9;outline-offse
 
 <style>
 header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-header h1{font-size:22px;margin:0;letter-spacing:-.02em}
+header h1{font-size:22px;margin:0;letter-spacing:-.02em;white-space:nowrap}
 header .who{font-size:13px;color:#cfe6dc;text-align:right}
 header button{min-height:36px;margin-left:6px;background:transparent;color:#fff;border-color:#ffffff55;font-size:14px}
 main{max-width:560px;margin:0 auto;padding:16px}
@@ -45,14 +46,14 @@ main{max-width:560px;margin:0 auto;padding:16px}
 </style>
 <header>
   <h1 data-i18n="app">영수증</h1>
-  <div class="who"><span id="who">찍고 → 원드라이브로 보내기</span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSb" type="button" aria-label="저장 로그인">☁</button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
+  <div class="who"><span id="who"></span><button id="btnLang" type="button" aria-label="언어·통화">🌐 <span id="langCur"></span></button><button id="btnSb" type="button" aria-label="내 계정">☁</button><button id="btnSetup" type="button" hidden data-i18n="setup">설정</button></div>
 </header>
 <main>
   <div class="shoot">
     <button type="button" id="btnCam" class="camBtn" data-i18n="shoot">📷 영수증 찍기</button><input id="cam" type="file" accept="image/*" capture="environment" hidden>
     <label class="alt" data-i18n="lib">사진첩에서<input id="lib" type="file" accept="image/*" multiple></label>
   </div>
-  <label class="dictbtn" data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
+  <label class="dictbtn" hidden data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
   <p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p>
   <div class="bar"><i id="pg"></i></div>
 
@@ -84,6 +85,50 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .empty{color:var(--mute)}
 </style>
   <section id="result"></section>
+<style>
+.dash{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 12px;margin-top:18px}
+.dtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dtop button{min-height:34px;padding:0 10px;font-size:18px;border:0;background:transparent;color:var(--mute)}
+.dtop button:disabled{opacity:.3}
+.dmon{font-size:14px;color:var(--mute);font-weight:600;text-align:center;flex:1}
+.dtotal{font-size:34px;font-weight:800;letter-spacing:-.03em;text-align:center;font-variant-numeric:tabular-nums;margin:2px 0 6px}
+.dsave{display:block;text-align:center;border-radius:12px;padding:10px 12px;font-size:15px;font-weight:700}
+.dsave.good{background:var(--lime);color:light-dark(#2c6b1e,#a8dd8f)}
+.dsave.bad{background:light-dark(#ffe5e0,#3a1d18);color:var(--coral)}
+.dsave.flat{background:var(--bg);color:var(--mute);font-weight:600}
+.dsave small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
+.dctl{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+.dctl .seg{flex:1 1 9em;display:flex}.dctl .seg button{flex:1;white-space:nowrap;padding:0 8px}
+.dash h4{margin:16px 0 4px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline}
+.dash h4 small{font-weight:400;color:var(--mute);font-size:12px}
+.crow{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:3px 10px;align-items:center;padding:7px 0;border-top:1px dashed var(--line)}
+.crow .n{font-size:14px;font-weight:600;grid-row:1/3;line-height:1.25;word-break:keep-all}
+.crow .b{height:9px;border-radius:5px;background:var(--line);overflow:hidden}
+.crow .b i{display:block;height:100%;border-radius:5px;background:#2f8f6f}
+.crow .b.p i{background:light-dark(#b9cfc6,#41564e)}
+.crow .v,.crow .d{min-width:6.2em}
+.crow .v{font-size:14px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.crow .d{font-size:12px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d.up{color:var(--coral)}.d.down{color:#1d7a5a}.d.same{color:var(--mute)}
+@media (prefers-color-scheme:dark){.d.down{color:#7fc8a9}}
+.dleg{display:flex;gap:14px;justify-content:flex-end;font-size:12px;color:var(--mute);margin-top:8px}
+.dleg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;background:#2f8f6f}
+.dleg i.p{background:light-dark(#b9cfc6,#41564e)}
+.dnote{font-size:13px;color:var(--mute);text-align:center;margin:10px 0 2px}
+</style>
+  <section class="dash" id="dash" aria-label="이번 달 지출">
+    <div class="dtop"><button type="button" id="dPrev" aria-label="이전 달">‹</button><div class="dmon" id="dMon"></div><button type="button" id="dNext" aria-label="다음 달">›</button></div>
+    <div class="dtotal" id="dTotal">–</div>
+    <div class="dsave flat" id="dSave"></div>
+    <div class="dctl">
+      <div class="seg" id="dWho"><button type="button" data-w="all" class="on">우리집</button><button type="button" data-w="me">나만</button></div>
+      <div class="seg" id="dKind"><button type="button" data-k="전체" class="on">전체</button><button type="button" data-k="개인">개인</button><button type="button" data-k="법인">법인</button></div>
+    </div>
+    <h4>카테고리별 <small id="dCatSub"></small></h4><div id="dCats"></div>
+    <h4>카드별</h4><div id="dCards"></div>
+    <div class="dleg"><span><i></i><b id="dLegA">이번 달</b></span><span><i class="p"></i><b id="dLegB">지난달</b></span></div>
+    <p class="dnote" id="dNote" hidden></p>
+  </section>
 
 <style>
 .hist h3{font-size:16px;margin:28px 2px 8px;display:flex;justify-content:space-between;align-items:baseline}
@@ -118,11 +163,6 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .sv{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .sa{grid-column:2/4;font-size:12px;color:var(--mute)}
 </style>
-  <section class="hist"><h3><span data-i18n="statsTitle">카테고리별 지출</span> <small data-i18n="statsSub">이 폰에서 찍은 영수증</small></h3>
-    <div class="statbox"><div class="stathead"><button type="button" id="statPrev" aria-label="이전 달" data-i18n-aria="prev">‹</button>
-      <div><b id="statMonth"></b><small id="statTotal"></small></div><button type="button" id="statNext" aria-label="다음 달" data-i18n-aria="next">›</button></div>
-      <div class="seg tabs" id="kindTabs"><button type="button" data-k="전체" class="on"></button><button type="button" data-k="법인"></button><button type="button" data-k="개인"></button><button type="button" data-k="미분류"></button></div>
-      <div id="stats"></div></div></section>
   <section class="hist"><h3><span data-i18n="recent">최근 영수증</span> <small id="qinfo"></small></h3><div id="hist"></div></section>
 
 <style>
@@ -158,9 +198,13 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 </style>
 <style>
 #sbDlg{padding:28px 22px 18px;max-width:420px}
+#sbDlg.gate{max-width:none;width:100%;height:100%;max-height:none;margin:0;border-radius:0;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 22px calc(24px + env(safe-area-inset-bottom))}
+#sbDlg.gate .welcome{width:100%;max-width:400px}
+#sbDlg.gate::backdrop{background:var(--bg)}
+body.locked main,body.locked header .who{visibility:hidden}
 .welcome{text-align:center}
 .welcome img{width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 12px}
-.welcome h2{font-size:24px;margin:0}
+.welcome h2{font-size:24px;margin:0;outline:none}
 .welcome .sub{margin:6px 0 18px;font-size:15px}
 .perks{list-style:none;margin:0 0 20px;padding:14px 16px;background:var(--bg);border-radius:12px;text-align:left;font-size:14px;display:grid;gap:8px}
 .perks li{display:flex;gap:10px;align-items:flex-start}
@@ -189,7 +233,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
   <dialog id="sbDlg">
     <div class="welcome">
       <img src="icon-192.png" alt="">
-      <h2 id="sbTitle">영수증</h2>
+      <h2 id="sbTitle" tabindex="-1" autofocus>영수증</h2>
       <p class="sub" id="sbSub">찍으면 바로 정리되는 가계부·경비 앱</p>
       <div id="sbForm">
         <ul class="perks">
@@ -216,7 +260,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
       </div>
       <div id="sbProf" hidden>
         <div class="prof"><div class="av" id="sbAv"></div><div><b id="sbName"></b><small id="sbMail"></small><br><span class="on" id="sbOn">바로 저장 켜짐</span></div></div>
-        <div class="acts"><button class="pri" id="sbGo" type="button" style="flex:1">시작하기</button><button id="sbOut" type="button">로그아웃</button></div>
+        <div class="acts"><button class="pri" id="sbGo" type="button" style="flex:1">확인</button><button id="sbOut" type="button">로그아웃</button></div>
       </div>
       <div class="note" id="sbMsg"></div>
       <button class="skip" id="sbClose" type="button">나중에 할게요</button>
@@ -233,7 +277,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-<script src="i18n.js?v=pass1"></script>
+<script src="i18n.js?v=sb1"></script>
 <script src="parser.js?v=ctx1"></script>
 <script src="foreign.js?v=fix7"></script>
 <script src="categories.js?v=row1"></script>
@@ -241,7 +285,7 @@ dialog .pri{background:var(--g);color:#fff;border-color:var(--g);font-weight:700
 <script src="autocap.js?v=ac2"></script>
 <script src="ocr.js?v=row1"></script>
 <script src="linemodel.js?v=fix2"></script>
-<script src="sb.js?v=sb5"></script>
-<script src="app.js?v=sb3"></script>
+<script src="sb.js?v=sb6"></script>
+<script src="app.js?v=dash1"></script>
 </body>
 </html>

@@ -156,45 +156,101 @@ function markUploaded(id, ok, err, label) {
   const a = hist(); const h = a.find(x => x.id === id);
   if (h) { h.up = ok ? (label || 'uploaded') : 'waiting'; h.err = err || ''; ls.set('hist', a); drawHist(); }
   const n = $('upNote');
-  if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === 'sent' ? T('upSent') : T('upUploaded')) : T('upWait', err);
+  if (n && a[0] && a[0].id === id) n.textContent = ok ? (label === 'sent' ? T('upSent') : SB.signedIn() ? '✓ 저장했어요. PC가 켜지면 정리·학습돼요.' : T('upUploaded')) : SB.signedIn() ? `저장 대기 중 (${err || '연결 확인'}) · 연결되면 자동으로 올라가요` : T('upWait', err);
+  if (ok) drawStats();
 }
-// ===== 카테고리별 지출 (이 폰에서 찍은 영수증 기준) =====
-let statMonth = new Date().toISOString().slice(0, 7), statKind = '전체';
-function drawStats() {
-  const a = hist().filter(h => (h.date || '').slice(0, 7) === statMonth && h.total && (statKind === '전체' || (h.kind || '미분류') === statKind));
-  document.querySelectorAll('#kindTabs button').forEach(b => b.classList.toggle('on', b.dataset.k === statKind));
-  const sum = {};
-  let skipped = 0;
-  for (const h of a) {
-    const tot = I18N.convert(h.total, h.cur || 'KRW');   // 영수증 통화 -> 내 통화
-    if (tot == null) { skipped++; continue; }
-    const cats = h.cats && Object.keys(h.cats).length ? h.cats : { [h.cat || CAT.storeCategory(h.store)[0] || '기타']: h.total };   // 예전 기록은 가게 이름으로 추정
-    const base = Object.values(cats).reduce((x, y) => x + y, 0) || 1;
-    for (const [c, v] of Object.entries(cats)) sum[c] = (sum[c] || 0) + tot * v / base;   // 할인 등은 비율로 나눔
+// ===== 홈: 이번 달 vs 지난달 (로그인하면 우리집 전체, 아니면 이 폰 기록) =====
+const ymOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const nowYm = () => ymOf(new Date());
+const shiftYm = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymOf(new Date(y, m - 1 + n, 15)); };
+const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+let dMonth = nowYm(), dWho = 'all', dKind = '전체', dCache = {}, dMe = null, dTimer = null;
+function drawStats() { clearTimeout(dTimer); dTimer = setTimeout(drawDash, 150); }
+async function dashRows(ym) {
+  const prev = shiftYm(ym, -1), from = prev + '-01', to = ym + '-' + String(lastDay(ym)).padStart(2, '0');
+  if (SB.signedIn()) {
+    const key = from + to;
+    if (!dCache[key] || Date.now() - dCache[key].t > 60000) {
+      try {
+        const [rows, m] = await Promise.all([SB.list(from, to), SB.me().catch(() => null)]);
+        dMe = m; dCache[key] = { t: Date.now(), rows: rows.map(r => ({ id: r.client_id, date: r.date, total: r.total, cur: r.currency, cat: r.category, card: r.card_company ? r.card_company + (r.card_last4 ? ' ' + r.card_last4 : '') : '', kind: r.card_kind, owner: r.owner_id, store: r.store })) };
+      } catch (e) { return { rows: [], err: e.message }; }
+    }
+    // 아직 못 올라간 이 폰 기록도 더함
+    const have = new Set(dCache[key].rows.map(r => r.id));
+    const local = hist().filter(h => !have.has(h.id) && h.date >= from && h.date <= to).map(h => ({ ...h, owner: dMe && dMe.user_id, cur: h.cur }));
+    return { rows: dCache[key].rows.concat(local) };
   }
-  const rows = Object.entries(sum).sort((x, y) => y[1] - x[1]), tot = rows.reduce((x, y) => x + y[1], 0);
-  $('statMonth').textContent = I18N.monthLabel(statMonth);
-  $('statTotal').textContent = tot ? I18N.money(tot, I18N.cur) + ' · ' + T('count', a.length - skipped) : '';
-  document.querySelectorAll('#kindTabs button').forEach(b => b.textContent = I18N.kindName(b.dataset.k));
-  $('stats').innerHTML = rows.length ? rows.map(([c, v]) => `<div class="srow"><span class="sc">${esc(I18N.catName(c))}</span>
-      <span class="sb"><i style="width:${Math.max(2, Math.round(100 * v / rows[0][1]))}%"></i></span>
-      <span class="sv">${esc(I18N.money(v, I18N.cur))}</span><span class="sa">${I18N.lang === 'ko' ? esc(CAT.ACCOUNT_MAP[c] || '') : ''}</span></div>`).join('')
-    : `<p class="empty">${esc(T('monthEmpty'))}</p>`;
+  return { rows: hist().filter(h => h.date && h.date >= from && h.date <= to), local: true };
 }
-$('kindTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { statKind = b.dataset.k; drawStats(); } });
-$('statPrev').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() - 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
-$('statNext').addEventListener('click', () => { const d = new Date(statMonth + '-15'); d.setMonth(d.getMonth() + 1); statMonth = d.toISOString().slice(0, 7); drawStats(); });
+function dashSum(rows, ym, upto) {
+  const by = { cat: {}, card: {} }; let tot = 0, n = 0;
+  for (const r of rows) {
+    if (!r.date || r.date.slice(0, 7) !== ym || +r.date.slice(8, 10) > upto || !r.total) continue;
+    if (dKind !== '전체' && (r.kind || '미분류') !== dKind) continue;
+    if (dWho === 'me' && dMe && r.owner && r.owner !== dMe.user_id) continue;
+    const v = I18N.convert(r.total, r.cur || 'KRW'); if (v == null) continue;
+    const c = r.cat || (r.cats && Object.keys(r.cats)[0]) || CAT.storeCategory(r.store || '')[0] || '기타';
+    const k = r.card || '카드 모름';
+    by.cat[c] = (by.cat[c] || 0) + v; by.card[k] = (by.card[k] || 0) + v; tot += v; n++;
+  }
+  return { tot, n, ...by };
+}
+function dashRows2(a, b) {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (a[y] || 0) - (a[x] || 0) || (b[y] || 0) - (b[x] || 0));
+  const max = Math.max(1, ...keys.map(k => Math.max(a[k] || 0, b[k] || 0)));
+  const m = v => esc(I18N.money(v, I18N.cur));
+  return keys.length ? keys.map(k => {
+    const x = a[k] || 0, y = b[k] || 0, d = x - y;
+    const dc = Math.abs(d) < 1 ? 'same' : d > 0 ? 'up' : 'down';
+    const dt = dc === 'same' ? '변화 없음' : (d > 0 ? '▲ ' : '▼ ') + m(Math.abs(d));
+    return `<div class="crow"><span class="n">${esc(I18N.catName(k))}</span><span class="b"><i style="width:${Math.round(100 * x / max)}%"></i></span><span class="v">${m(x)}</span>
+      <span class="b p"><i style="width:${Math.round(100 * y / max)}%"></i></span><span class="d ${dc}">${dt}</span></div>`;
+  }).join('') : '<p class="empty">아직 기록이 없어요.</p>';
+}
+async function drawDash() {
+  const cur = nowYm(), isNow = dMonth === cur, prev = shiftYm(dMonth, -1);
+  const day = isNow ? new Date().getDate() : lastDay(dMonth);
+  const upPrev = isNow ? Math.min(day, lastDay(prev)) : lastDay(prev);
+  const ml = ym => +ym.slice(5, 7) + '월';
+  $('dMon').textContent = (isNow ? '이번 달 ' : '') + I18N.monthLabel(dMonth) + (isNow ? ` 1~${day}일` : '');
+  $('dNext').disabled = isNow;
+  $('dLegA').textContent = ml(dMonth); $('dLegB').textContent = ml(prev) + (isNow ? ` 1~${upPrev}일` : '');
+  $('dCatSub').textContent = isNow ? `지난달 같은 기간(1~${upPrev}일)과 비교` : `${ml(prev)}과 비교`;
+  document.querySelectorAll('#dWho button').forEach(b => b.classList.toggle('on', b.dataset.w === dWho));
+  document.querySelectorAll('#dKind button').forEach(b => b.classList.toggle('on', b.dataset.k === dKind));
+  $('dWho').hidden = !SB.signedIn();
+  const { rows, err, local } = await dashRows(dMonth);
+  const A = dashSum(rows, dMonth, day), B = dashSum(rows, prev, upPrev), Bfull = dashSum(rows, prev, 31);
+  $('dTotal').textContent = I18N.money(A.tot, I18N.cur);
+  const d = A.tot - B.tot, pct = B.tot ? Math.round(100 * Math.abs(d) / B.tot) : 0;
+  const sv = $('dSave');
+  const full = isNow ? `<small>${ml(prev)} 전체 ${esc(I18N.money(Bfull.tot, I18N.cur))} · 영수증 ${A.n}장</small>` : `<small>영수증 ${A.n}장</small>`;
+  if (!B.tot && !A.tot) { sv.className = 'dsave flat'; sv.innerHTML = '영수증을 찍으면 여기에 정리돼요'; }
+  else if (!B.tot) { sv.className = 'dsave flat'; sv.innerHTML = `지난달 기록이 없어 비교할 수 없어요${full}`; }
+  else if (d <= 0) { sv.className = 'dsave good'; sv.innerHTML = `${isNow ? '지난달 이맘때보다' : ml(prev) + '보다'} ${esc(I18N.money(-d, I18N.cur))} 아꼈어요 (▼${pct}%)${full}`; }
+  else { sv.className = 'dsave bad'; sv.innerHTML = `${isNow ? '지난달 이맘때보다' : ml(prev) + '보다'} ${esc(I18N.money(d, I18N.cur))} 더 썼어요 (▲${pct}%)${full}`; }
+  $('dCats').innerHTML = dashRows2(A.cat, B.cat);
+  $('dCards').innerHTML = dashRows2(A.card, B.card);
+  const note = err ? '불러오기 실패: ' + err : local ? '로그인 전이라 이 폰에서 찍은 영수증만 보여요.' : '';
+  $('dNote').hidden = !note; $('dNote').textContent = note;
+}
+$('dPrev').addEventListener('click', () => { dMonth = shiftYm(dMonth, -1); drawDash(); });
+$('dNext').addEventListener('click', () => { if (dMonth < nowYm()) { dMonth = shiftYm(dMonth, 1); drawDash(); } });
+$('dWho').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dWho = b.dataset.w; drawDash(); } });
+$('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawDash(); } });
 function drawHist() {
   drawStats();
   const a = hist();
   $('hist').innerHTML = a.length ? a.map(h => `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
     <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) + (h.kind && h.kind !== '미분류' ? '(' + esc(I18N.kindName(h.kind)) + ')' : '') : ''} · ${h.status === '통과' ? T('pass') : T('needCheck')} · ${esc(upLabel(h.up))}</span>
-    ${isWaiting(h.up) ? `<button type="button" class="send" data-id="${esc(h.id)}">${ready[h.id] ? T('sendNow') : T('send')}</button>` : ''}</div>`).join('')
+    ${isWaiting(h.up) ? `<button type="button" class="send" data-id="${esc(h.id)}">${SB.signedIn() ? '다시 저장' : ready[h.id] ? T('sendNow') : T('send')}</button>` : ''}</div>`).join('')
     : `<p class="empty">${esc(T('empty'))}</p>`;
 }
 
 $('hist').addEventListener('click', async e => {
   const b = e.target.closest('.send'); if (!b) return;
+  if (SB.signedIn()) { b.textContent = '저장하는 중…'; return flush(); }
   const id = b.dataset.id;
   if (ready[id]) { const x = ready[id]; delete ready[id]; return shareItem(x); }
   const x = (await qAll()).find(q => q.id === id);   // 첫 번째 탭: 불러오기, 두 번째 탭: 공유 (아이폰 제약)
@@ -363,8 +419,8 @@ function drawResult(r, checks, status, ocrText, ms) {
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
     <div class="total"><span>${esc(T('total'))}</span><b>${moneyHtml(r.total, cur, true)}</b></div>
     <ul class="checks">${checks.map(([t, m, code, args]) => `<li class="${t}">${esc(I18N.chk(code, (args || []).map(v => typeof v === 'number' ? I18N.num(v) : v), m))}${code === 'storeNew' ? ` <button type="button" class="okbtn" id="btnStoreOk">${esc(T('storeOk'))}</button>` : ''}</li>`).join('')}</ul>
-    <button type="button" class="sharebtn" id="btnShare">${esc(T('send'))}</button>
-    <div class="up" id="upNote">${ls.get('tok', null) ? esc(T('upAuto')) : esc(T('upShare'))}</div>
+    ${SB.signedIn() ? '' : `<button type="button" class="sharebtn" id="btnShare">${esc(T('send'))}</button>`}
+    <div class="up" id="upNote">${SB.signedIn() ? '저장하는 중…' : ls.get('tok', null) ? esc(T('upAuto')) : esc(T('upShare'))}</div>
     <details class="raw"><summary>${esc(T('raw'))}</summary><pre>${esc(ocrText)}</pre></details>
   </div>`;
 }
@@ -458,9 +514,10 @@ $('btnSave').addEventListener('click', async () => {
 });
 async function refreshWho() {
   if (await SB.token()) {
-    try { const m = await SB.me(); $('who').textContent = `☁ ${m.name} · 바로 저장`; } catch (e) { $('who').textContent = e.message; }
+    try { const m = await SB.me(); $('who').textContent = '바로 저장 켜짐'; $('btnSb').textContent = (m.name || '나').slice(0, 2); } catch (e) { $('who').textContent = '등록 대기'; $('btnSb').textContent = '☁'; }
     return;
   }
+  $('btnSb').textContent = '☁';
   const tok = await accessToken();
   if (!tok) { $('who').textContent = T('tagline'); return; }
   try { const me = await (await graph('/me')).json(); const t = ls.get('target', null); $('who').textContent = (me.userPrincipalName || me.displayName || '') + (t ? T('inboxOn') : T('inboxOff')); }
@@ -474,7 +531,7 @@ async function drawSb(msg) {
   $('sbForm').hidden = on; $('sbProf').hidden = !on;
   $('sbTitle').textContent = on ? '바로 저장' : '영수증';
   $('sbSub').textContent = on ? '찍는 즉시 우리집 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
-  $('sbClose').textContent = on ? '닫기' : '나중에 할게요';
+  $('sbClose').textContent = '닫기';
   $('sbMsg').textContent = msg || '';
   if (!on) return;
   const mail = SB.email();
@@ -485,8 +542,17 @@ async function drawSb(msg) {
   } catch (e) { $('sbName').textContent = mail || '로그인됨'; $('sbMsg').textContent = e.message; }
 }
 function openSb(msg) { drawSb(msg); if (!$('sbDlg').open) $('sbDlg').showModal(); }
+// 로그인 전에는 전체 화면 로그인(닫기 없음), 로그인 후에는 내 계정 창
+function gate() {
+  const off = !SB.signedIn();
+  document.body.classList.toggle('locked', off);
+  $('sbDlg').classList.toggle('gate', off);
+  $('sbClose').hidden = true;
+  if (off && !$('langDlg').open) openSb();
+}
+$('sbDlg').addEventListener('cancel', e => { if (!SB.signedIn()) e.preventDefault(); });
 $('btnSb').addEventListener('click', () => openSb());
-$('sbClose').addEventListener('click', () => { try { localStorage.setItem('sbSkip', '1'); } catch (e) {} $('sbDlg').close(); });
+$('sbClose').addEventListener('click', () => $('sbDlg').close());
 $('sbGo').addEventListener('click', () => $('sbDlg').close());
 async function sbDo(fn) {
   const email = $('sbEmail').value.trim(), pw = $('sbPw').value;
@@ -496,14 +562,14 @@ async function sbDo(fn) {
     const s = await fn(email, pw);
     $('sbPw').value = '';
     if (!s) { $('sbMsg').textContent = '확인 메일을 보냈어요. 메일의 링크를 누른 뒤 여기서 로그인해 주세요.'; return; }
-    await drawSb(); refreshWho(); flush();
+    gate(); await drawSb(); refreshWho(); flush(); dCache = {}; drawDash();
   } catch (e) { $('sbMsg').textContent = e.message; }
 }
 $('sbKakao').addEventListener('click', () => SB.oauth('kakao'));
 $('sbGoogle').addEventListener('click', () => SB.oauth('google'));
 $('sbIn').addEventListener('click', () => sbDo(SB.signIn));
 $('sbUp').addEventListener('click', () => sbDo(SB.signUp));
-$('sbOut').addEventListener('click', () => { SB.signOut(); drawSb(); refreshWho(); });
+$('sbOut').addEventListener('click', () => { SB.signOut(); dCache = {}; dMe = null; drawSb(); refreshWho(); drawDash(); gate(); });
 
 // ===== 언어·통화 =====
 function drawLangDlg(sel) {
@@ -547,11 +613,11 @@ document.addEventListener('i18n', () => {
   I18N.loadFx().then(drawHist);
   drawHist(); showQueue();
   await handleRedirect();
-  try { if (await SB.handleOAuth()) openSb(); }
-  catch (e) { openSb(e.message); }
-  // 첫 실행: 언어 고른 뒤(또는 이미 골랐으면 바로) 시작 화면
-  const firstSb = () => { if (!SB.signedIn() && !localStorage.getItem('sbSkip') && !$('sbDlg').open) openSb(); };
-  if ($('langDlg').open) $('langDlg').addEventListener('close', firstSb, { once: true }); else firstSb();
+  let oauthErr = '';
+  try { if (await SB.handleOAuth()) { gate(); openSb(); } } catch (e) { oauthErr = e.message; }
+  // 언어를 고른 뒤(또는 이미 골랐으면 바로) 로그인 화면
+  gate(); if (oauthErr) openSb(oauthErr);
+  if ($('langDlg').open) $('langDlg').addEventListener('close', gate, { once: true });
   await refreshWho();
   if (await SB.token()) flush();
   else if (await accessToken()) {
