@@ -410,7 +410,8 @@ async function processFile(file, cap) {
   const hit = r.dict_hit || (r.store_src === '체인사전' ? 'kchain:' + r.store : '');
   if (hit) { dict.hits = dict.hits || {}; dict.hits[hit] = (dict.hits[hit] || 0) + 1; ls.set('dict', dict); r.dict_hit = hit; }
   // 상호가 사전·사업자번호·사람 확인으로 확인되지 않으면 '통과' 안 함 (틀린 통과 0 목표, 한 번 확인한 가게는 다음부터 통과)
-  if (r.store && !storeConfirmed(r, dict)) checks.push(['bad', '처음 보는 가게 — 상호를 한 번 확인해 주세요', 'storeNew']);
+  // 처음 보는 가게라도 사용자에게 묻지 않음: 사진과 함께 PC로 가서 운영자 쪽(Claude)이 사진을 보고 정답을 정해 학습
+  if (r.store && !storeConfirmed(r, dict)) r.store_new = true;
   r.ocr_model = model;
   if (photoA) checks.push(...AutoCap.libraryWarnings(photoA, r));
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
