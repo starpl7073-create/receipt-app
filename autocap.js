@@ -59,11 +59,75 @@ const AutoCap = (() => {
     }
     return out;
   }
-  // 종이(영수증) 찾기: 밝은 부분 중 가장 큰 덩어리 → 네 모서리
-  function findPaper(G) {
-    const { g, w, h } = G, th = otsu(g);
-    let m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = g[i] > th ? 1 : 0;
-    m = morph(morph(m, w, h, 2, true), w, h, 2, false);   // 닫기 (글자 구멍 메움)
+  // ---- 사각형 맞추기 도우미 ----
+  function hull(P) {   // 볼록 껍질 (단조 사슬), P: [[x,y]...]
+    P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  const area4 = q => { let s = 0; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; s += p[0] * r[1] - r[0] * p[1]; } return Math.abs(s) / 2; };
+  // 껍질 위 네 점 중 넓이가 가장 큰 사각형 (한 꼭짓점씩 옮기며 키우기)
+  function maxQuad(H) {
+    const n = H.length; if (n < 4) return null;
+    let id = [0, n >> 2, n >> 1, (3 * n) >> 2], best = area4(id.map(i => H[i]));
+    // 시작점 여러 개 시도
+    for (let s = 0; s < n; s += Math.max(1, n >> 4)) {
+      let cur = [s, (s + (n >> 2)) % n, (s + (n >> 1)) % n, (s + ((3 * n) >> 2)) % n].sort((a, b) => a - b), a = area4(cur.map(i => H[i]));
+      for (let it = 0, moved = true; it < 20 && moved; it++) {
+        moved = false;
+        for (let k = 0; k < 4; k++) {
+          const lo = cur[(k + 3) % 4], hi = cur[(k + 1) % 4];
+          for (let j = (lo + 1) % n; j !== hi; j = (j + 1) % n) {
+            const t = cur.slice(); t[k] = j; const v = area4(t.map(i => H[i]));
+            if (v > a + 1e-9) { a = v; cur = t; moved = true; }
+          }
+        }
+      }
+      if (a > best) { best = a; id = cur; }
+    }
+    return id.map(i => H[i]);
+  }
+  // 각 변 근처의 경계점으로 직선을 다시 맞추고 서로 만나는 점을 모서리로 (둥글거나 접힌 모서리, 손가락에 강함)
+  function refine(q, B) {
+    const L = [];
+    for (let k = 0; k < 4; k++) {
+      const a = q[k], b = q[(k + 1) % 4], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+      let pts = [];
+      for (const p of B) {
+        const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (len * len);
+        if (t < 0.15 || t > 0.85) continue;
+        const d = (p[0] - a[0]) * nx + (p[1] - a[1]) * ny;
+        if (Math.abs(d) < Math.max(2, len * 0.03)) pts.push(p);
+      }
+      if (pts.length < 6) { L.push(null); continue; }
+      // 총 최소제곱 직선 (두 번: 멀리 떨어진 점 빼고 다시)
+      let line = null;
+      for (let r = 0; r < 2; r++) {
+        let mx = 0, my = 0; for (const p of pts) { mx += p[0]; my += p[1]; } mx /= pts.length; my /= pts.length;
+        let sxx = 0, sxy = 0, syy = 0; for (const p of pts) { const u = p[0] - mx, v = p[1] - my; sxx += u * u; sxy += u * v; syy += v * v; }
+        const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(th), uy = Math.sin(th);
+        line = { mx, my, ux, uy };
+        if (r === 0) { const ds = pts.map(p => Math.abs((p[0] - mx) * -uy + (p[1] - my) * ux)), srt = ds.slice().sort((x, y) => x - y), cut = Math.max(1, srt[Math.floor(srt.length * 0.8)]) * 1.5; const keep = pts.filter((p, i) => ds[i] <= cut); if (keep.length >= 6) pts = keep; }
+      }
+      L.push(line);
+    }
+    const out = [];
+    for (let k = 0; k < 4; k++) {
+      const l1 = L[(k + 3) % 4], l2 = L[k];
+      if (!l1 || !l2) { out.push(q[k]); continue; }
+      const det = l1.ux * -l2.uy - l1.uy * -l2.ux;
+      if (Math.abs(det) < 0.2) { out.push(q[k]); continue; }   // 거의 평행이면 그대로
+      const rx = l2.mx - l1.mx, ry = l2.my - l1.my, t = (rx * -l2.uy - ry * -l2.ux) / det;
+      const p = [l1.mx + t * l1.ux, l1.my + t * l1.uy];
+      out.push(Math.hypot(p[0] - q[k][0], p[1] - q[k][1]) < 0.15 * Math.sqrt(area4(q)) ? p : q[k]);
+    }
+    return out;
+  }
+  // 덩어리 하나 → 모양 정보
+  function blobOf(m, w, h) {
     const lab = new Int32Array(w * h), st = new Int32Array(w * h);
     let best = 0, bid = 0, nid = 0;
     for (let i = 0; i < w * h; i++) {
@@ -78,37 +142,112 @@ const AutoCap = (() => {
       }
       if (n > best) { best = n; bid = nid; }
     }
-    const frac = best / (w * h);
-    if (!bid || frac < 0.04) return null;
-    let x0 = w, y0 = h, x1 = 0, y1 = 0, sum = 0, glare = 0;
-    let tl = [0, 0, 1e9], br = [0, 0, -1e9], tr = [0, 0, -1e9], bl = [0, 0, 1e9];
+    if (!bid) return null;
+    const mask = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) mask[i] = lab[i] === bid ? 1 : 0;
+    // 구멍 메우기 (글자·로고 때문에 생긴 빈 곳): 바깥에서 닿지 않는 빈칸은 종이
+    const out = new Uint8Array(w * h); let sp = 0;
+    const push = i => { if (!mask[i] && !out[i]) { out[i] = 1; st[sp++] = i; } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); } for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    while (sp) { const p = st[--sp], x = p % w, y = (p / w) | 0; if (x > 0) push(p - 1); if (x < w - 1) push(p + 1); if (y > 0) push(p - w); if (y < h - 1) push(p + w); }
+    let n = 0; for (let i = 0; i < w * h; i++) if (!out[i]) { mask[i] = 1; n++; }
+    return { mask, n };
+  }
+  function shape(G, mask, n) {
+    const { g, w, h } = G;
+    let x0 = w, y0 = h, x1 = 0, y1 = 0, sum = 0, glare = 0; const B = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (lab[i] !== bid) continue;
+      const i = y * w + x; if (!mask[i]) continue;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       sum += g[i]; if (g[i] >= 250) glare++;
-      const a = x + y, b = x - y;
-      if (a < tl[2]) tl = [x, y, a]; if (a > br[2]) br = [x, y, a];
-      if (b > tr[2]) tr = [x, y, b]; if (b < bl[2]) bl = [x, y, b];
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) B.push([x + 0.5, y + 0.5]);
     }
-    const N = (p) => [p[0] / (w - 1), p[1] / (h - 1)];
-    const quad = [N(tl), N(tr), N(br), N(bl)];   // 0~1 좌표, 시계 방향
-    // 모서리 꼭짓점으로 만든 사각형 넓이 vs 실제 덩어리 넓이 (사각형 모양인지)
-    const P = [tl, tr, br, bl]; let qa = 0;
-    for (let i = 0; i < 4; i++) { const p = P[i], q = P[(i + 1) % 4]; qa += p[0] * q[1] - q[0] * p[1]; }
-    qa = Math.abs(qa) / 2;
-    const d = (p, q) => Math.hypot((p[0] - q[0]) * w, (p[1] - q[1]) * h);
+    const Hh = hull(B); let q = maxQuad(Hh); if (!q) return null;
+    q = refine(q, B);
+    // 시계 방향 + 왼쪽 위부터
+    const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
+    q.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+    let s0 = 0, bs = 1e18; q.forEach((p, i) => { const v = p[0] + p[1]; if (v < bs) { bs = v; s0 = i; } });
+    q = [0, 1, 2, 3].map(i => q[(s0 + i) % 4]);
+    const qa = area4(q);
+    const quad = q.map(p => [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]);
+    const d = (p, r) => Math.hypot((p[0] - r[0]) * w, (p[1] - r[1]) * h);
     const top = d(quad[0], quad[1]), bot = d(quad[3], quad[2]), lef = d(quad[0], quad[3]), rig = d(quad[1], quad[2]);
-    const ang = (p, q) => Math.atan2((q[1] - p[1]) * h, (q[0] - p[0]) * w) * 180 / Math.PI;
-    const tilt = Math.max(Math.abs(ang(quad[0], quad[1])), Math.abs(ang(quad[3], quad[2])));   // 가로 변이 수평에서 벗어난 정도
-    const mask = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) mask[i] = lab[i] === bid ? 1 : 0;
+    // 가로 변: 짧은 쪽 두 변 (세로로 긴 영수증 기준). 기울기는 가로 변이 수평에서 벗어난 정도 (90° 넘게 누운 건 짧은 변 기준)
+    const ang = (p, r) => { let a = Math.atan2((r[1] - p[1]) * h, (r[0] - p[0]) * w) * 180 / Math.PI; a = Math.abs(a) % 180; return Math.min(a, 180 - a); };
+    const horiz = (top + bot) <= (lef + rig) ? [[quad[0], quad[1]], [quad[3], quad[2]]] : [[quad[0], quad[3]], [quad[1], quad[2]]];
+    const tilt = Math.max(ang(...horiz[0]), ang(...horiz[1]));
     return {
-      mask, mw: w, mh: h, quad, frac, rect: qa ? Math.min(1, best / qa) : 0,
+      mask, mw: w, mh: h, quad, frac: n / (w * h), rect: qa ? Math.min(1, n / qa) : 0,
       box: [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h],
       touch: { t: y0 <= 1, b: y1 >= h - 2, l: x0 <= 1, r: x1 >= w - 2 },
       tilt, keystone: Math.min(Math.min(top, bot) / Math.max(top, bot, 1), Math.min(lef, rig) / Math.max(lef, rig, 1)),
       aspect: Math.max((top + bot) / 2, (lef + rig) / 2) / Math.max(1, Math.min((top + bot) / 2, (lef + rig) / 2)),
-      bright: sum / best, glare: glare / best,
+      bright: sum / n, glare: glare / n, sq: qa ? Math.min(1, n / qa) : 0,
     };
+  }
+  // 회색조 닫기 (밝은 종이 위 어두운 글자를 지움): 최대 → 최소
+  function gclose(g, w, h, r) {
+    const pass = (src, horiz, isMax) => { const o = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = isMax ? -1 : 1e9;
+        for (let d = -r; d <= r; d++) { const xx = horiz ? x + d : x, yy = horiz ? y : y + d; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const s = src[yy * w + xx]; if (isMax ? s > v : s < v) v = s; }
+        o[y * w + x] = v; } return o; };
+    return pass(pass(pass(pass(g, true, true), false, true), true, false), false, false);
+  }
+  // 가운데에서 시작해 이웃과 밝기 차이가 작으면 넓혀 가기 (조명 그라데이션에 강함, 종이 테두리의 밝기 계단에서 멈춤)
+  function grow(c, w, h, seed, tol) {
+    const m = new Uint8Array(w * h), st = new Int32Array(w * h); let sp = 0, n = 0;
+    m[seed] = 1; st[sp++] = seed;
+    while (sp) { const p = st[--sp], x = p % w, y = (p / w) | 0, v = c[p]; n++;
+      const tryq = q => { if (!m[q] && Math.abs(c[q] - v) < tol) { m[q] = 1; st[sp++] = q; } };
+      if (x > 0) tryq(p - 1); if (x < w - 1) tryq(p + 1); if (y > 0) tryq(p - w); if (y < h - 1) tryq(p + w); }
+    return { m, n };
+  }
+  // 종이(영수증) 찾기: 밝기 기준을 여러 단계로 나눠 보고, 사각형에 가깝고 화면 가장자리에 덜 붙은 덩어리 중 가장 큰 것을 고름
+  // (그림자 진 종이는 낮은 기준에서, 밝은 책상 위 종이는 높은 기준에서 잡힘)
+  function findPaper(G) {
+    const { g, w, h } = G, N = w * h;
+    const ths = new Set([otsu(g)]);
+    for (let t = 60; t <= 245; t += 18) ths.add(t);
+    const cands = [], masks = [];
+    for (const th of ths) {
+      let m = new Uint8Array(N), on = 0; for (let i = 0; i < N; i++) if (g[i] > th) { m[i] = 1; on++; }
+      if (on < N * 0.04 || on > N * 0.95) continue;   // 너무 적거나 화면 전체면 볼 필요 없음
+      if (masks.length && Math.abs(on - masks[masks.length - 1][3]) < N * 0.01) continue;   // 앞 기준과 거의 같음
+      masks.push([th, m, true, on]);
+    }
+    // 넓혀 가기 후보: 글자를 지운 그림에서, 가운데 부근 밝은 점 몇 곳에서 시작
+    const cl = gclose(g, w, h, Math.max(2, Math.round(Math.min(w, h) / 50)));
+    const seeds = [];
+    for (const [fx, fy] of [[.5, .5], [.5, .38], [.5, .62], [.4, .5], [.6, .5]]) { const x = Math.round(fx * (w - 1)), y = Math.round(fy * (h - 1)); seeds.push(y * w + x); }
+    for (const tol of [5, 9]) { const done = []; for (const sd of seeds) {
+      if (done.some(m => m[sd])) continue;   // 이미 같은 덩어리
+      const r = grow(cl, w, h, sd, tol); done.push(r.m); if (r.n < N * 0.04 || r.n > N * 0.95) continue;
+      masks.push([tol, r.m, false]);
+    } }
+    for (const [th, m0, isTh] of masks) {
+      let m = m0;
+      m = morph(morph(m, w, h, 2, true), w, h, 2, false);   // 닫기 (글자 사이 메움)
+      m = morph(morph(m, w, h, 1, false), w, h, 1, true);   // 열기 (가는 잡티·배경 무늬 연결 끊기)
+      const b = blobOf(m, w, h); if (!b || b.n < N * 0.04) continue;
+      // 빠른 1차 점수: 볼록 껍질 대비 채움(사각형이면 1에 가까움), 가장자리 닿은 수
+      let x0 = w, y0 = h, x1 = 0, y1 = 0; const B = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!b.mask[i]) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || !b.mask[i - 1] || !b.mask[i + 1] || !b.mask[i - w] || !b.mask[i + w]) B.push([x + .5, y + .5]); }
+      const Hh = hull(B); let ha = 0; for (let i = 0; i < Hh.length; i++) { const p = Hh[i], r = Hh[(i + 1) % Hh.length]; ha += p[0] * r[1] - r[0] * p[1]; } ha = Math.abs(ha) / 2;
+      const nt = (y0 <= 1) + (y1 >= h - 2) + (x0 <= 1) + (x1 >= w - 2), frac = b.n / N;
+      cands.push({ th, isTh, b, solid: ha ? b.n / ha : 0, nt, frac });
+    }
+    if (!cands.length) return null;
+    const good = c => c.solid > 0.9 && c.nt <= 1 && c.frac < 0.92;
+    const pre = cands.filter(good).sort((a, b) => b.frac - a.frac);
+    const pick = (pre.length ? pre : cands.slice().sort((a, b) => (b.solid * (b.nt >= 3 ? .3 : 1)) - (a.solid * (a.nt >= 3 ? .3 : 1)))).slice(0, 2);
+    let best = null, bs = -1;
+    for (const c of pick) {
+      const s = shape(G, c.b.mask, c.b.n); if (!s) continue;
+      const score = (s.rect > 0.88 ? 1 : s.rect) * s.frac;
+      if (score > bs) { bs = score; best = s; }
+    }
+    return best;
   }
   // 초점: 3x3 흐림을 한 번 더 했을 때 가장자리(라플라시안)가 얼마나 줄어드는지.
   // 또렷한 사진은 많이 줄고(값 큼), 이미 흐린 사진은 별로 안 줄어듦(값 작음). 글자 양과 거의 무관.
