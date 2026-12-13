@@ -18,7 +18,7 @@ function keep(j) {
   const s = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in - 60) * 1000, email: j.user && j.user.email };
   set('sb_sess', s); return s;
 }
-async function signIn(email, pw) { const s = keep(await auth('token?grant_type=password', { email, password: pw })); set('sb_me', null); return s; }
+async function signIn(email, pw) { const s = keep(await auth('token?grant_type=password', { email, password: pw })); set('sb_me2', null); return s; }
 async function signUp(email, pw) { const j = await auth('signup', { email, password: pw }); return keep(j); }   // 확인 메일이 오면 링크를 한 번 눌러야 함
 // 카카오·구글 로그인: 수퍼베이스가 그 회사 로그인 화면으로 보냈다가 이 앱 주소#access_token=... 으로 돌려줌
 function oauth(provider) {
@@ -34,10 +34,10 @@ async function handleOAuth() {
   let email = '';
   try { const u = await (await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: 'Bearer ' + access } })).json(); email = u.email || (u.user_metadata && (u.user_metadata.name || u.user_metadata.full_name)) || ''; } catch (e) {}
   set('sb_sess', { access, refresh: h.get('refresh_token'), exp: Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000, email });
-  set('sb_me', null);
+  set('sb_me2', null);
   return true;
 }
-function signOut() { set('sb_sess', null); set('sb_me', null); }
+function signOut() { set('sb_sess', null); set('sb_me2', null); }
 let refreshing = null;
 async function token() {
   const s = get('sb_sess');
@@ -55,17 +55,17 @@ async function api(path, opt = {}) {
 }
 // 내 이름·공간. 첫 로그인이면 동의 화면(join)을 먼저 거쳐야 함 → code NEED_JOIN
 async function me() {
-  const c = get('sb_me'); if (c) return c;
+  const c = get('sb_me2'); if (c) return c;
   const s = get('sb_sess'); if (!s) return null;
   const uid = JSON.parse(atob((await token()).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
   const rows = await (await api(`/rest/v1/rc_members?user_id=eq.${uid}&select=user_id,household_id,name,consent_train`)).json();
   if (!rows.length) { const e = new Error('처음 오셨네요. 동의하고 시작해 주세요.'); e.code = 'NEED_JOIN'; throw e; }
-  set('sb_me', rows[0]); return rows[0];
+  set('sb_me2', rows[0]); return rows[0];
 }
 // 첫 로그인 가입(혼자 쓰는 공간 자동 생성) 또는 학습 동의 바꾸기
 async function join(name, train) {
   await api('/rest/v1/rpc/rc_join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_name: name || '', p_train: !!train }) });
-  set('sb_me', null); return me();
+  set('sb_me2', null); return me();
 }
 const int = v => (v == null || v === '' || isNaN(+v)) ? null : Math.round(+v);
 const day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
