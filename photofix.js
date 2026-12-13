@@ -259,6 +259,50 @@ const PhotoFix = (() => {
     } catch (e) { console.warn('사진 보정 실패', e); return { canvas, info: null }; }
   }
 
-  return { fix, fixPixels };
+  // 원근 펴기: 종이 네 모서리(0~1, 왼쪽 위부터 시계 방향) → 반듯한 직사각형. 비스듬히 찍은 사진(특히 수동 찍기)용
+  function homography(src, dst) {   // dst(출력) 점 → src(원본) 점 으로 가는 3x3
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) { const [x, y] = dst[i], [u, v] = src[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); }
+    for (let c = 0; c < 8; c++) {   // 가우스 소거
+      let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+      if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+    }
+    return b.map((v, i) => v / A[i][i]).concat(1);
+  }
+  function warp(canvas, quad, pad = 0.012) {
+    const W = canvas.width, H = canvas.height;
+    const cx = quad.reduce((s, q) => s + q[0], 0) / 4, cy = quad.reduce((s, q) => s + q[1], 0) / 4;
+    const P = quad.map(([x, y]) => [Math.min(W - 1, Math.max(0, (x + (x - cx) * pad * 2) * W)), Math.min(H - 1, Math.max(0, (y + (y - cy) * pad * 2) * H))]);
+    const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    let ow = Math.round((d(P[0], P[1]) + d(P[3], P[2])) / 2), oh = Math.round((d(P[0], P[3]) + d(P[1], P[2])) / 2);
+    const k = Math.min(1, 2000 / Math.max(ow, oh)); ow = Math.max(8, Math.round(ow * k)); oh = Math.max(8, Math.round(oh * k));
+    const m = homography(P, [[0, 0], [ow - 1, 0], [ow - 1, oh - 1], [0, oh - 1]]); if (!m) return null;
+    const sp = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, out = new Uint8ClampedArray(ow * oh * 4);
+    for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+      const z = m[6] * x + m[7] * y + 1, u = (m[0] * x + m[1] * y + m[2]) / z, v = (m[3] * x + m[4] * y + m[5]) / z;
+      const x0 = Math.min(W - 2, Math.max(0, Math.floor(u))), y0 = Math.min(H - 2, Math.max(0, Math.floor(v))), fx = Math.min(1, Math.max(0, u - x0)), fy = Math.min(1, Math.max(0, v - y0));
+      const i00 = (y0 * W + x0) * 4, i10 = i00 + 4, i01 = i00 + W * 4, i11 = i01 + 4, o = (y * ow + x) * 4;
+      for (let c = 0; c < 3; c++) out[o + c] = (sp[i00 + c] * (1 - fx) + sp[i10 + c] * fx) * (1 - fy) + (sp[i01 + c] * (1 - fx) + sp[i11 + c] * fx) * fy;
+      out[o + 3] = 255;
+    }
+    const c = new OffscreenCanvas(ow, oh); c.getContext('2d').putImageData(new ImageData(out, ow, oh), 0, 0);
+    return c;
+  }
+  // 종이를 확실히 찾았고 비스듬할 때만 편다 (못 찾았거나 이미 반듯하면 그대로)
+  function flatten(canvas, paper) {
+    if (!paper || !paper.quad) return { canvas, why: 'nopaper' };
+    if (paper.frac < 0.12 || paper.frac > 0.96) return { canvas, why: 'frac' };
+    if ((paper.sq || paper.rect || 0) < 0.9) return { canvas, why: 'shape' };
+    // 화면 가장자리에 닿은 종이(잘린 긴 영수증 등)는 모서리를 잘못 잡기 쉬워서 펴지 않음 (합성 300장: 닿은 것까지 펴면 잘못 편 것 19% → 빼면 2%)
+    if (paper.touch && Object.values(paper.touch).some(Boolean)) return { canvas, why: 'touch' };
+    if (paper.keystone > 0.97 && paper.tilt < 1.5 && paper.frac > 0.6) return { canvas, why: 'straight' };
+    const c = warp(canvas, paper.quad); return c ? { canvas: c, why: 'warp' } : { canvas, why: 'fail' };
+  }
+
+  return { fix, fixPixels, warp, flatten };
 })();
 if (typeof module !== 'undefined') module.exports = PhotoFix;

@@ -347,7 +347,11 @@ async function processFile(file, cap) {
   await OCR.init(m => setSt(ocrMsg(m), 0.05), model);
   const bmp = await loadBitmap(file);
   // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
-  const canvas = PhotoFix.fix(scaled(bmp, 2000)).canvas;
+  // 비스듬히 찍힌 종이는 먼저 네 모서리로 반듯하게 펴고 (수동 찍기·사진첩), 그다음 기울기·그림자 보정
+  let base = scaled(bmp, 2000), flat = 'off';
+  try { const r = PhotoFix.flatten(base, AutoCap.analyze(base).paper); base = r.canvas; flat = r.why; } catch (e) { console.warn('원근 펴기', e); }
+  if (cap) cap.flatten = flat;
+  const canvas = PhotoFix.fix(base).canvas;
   // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
   let photoA = null;
   if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
