@@ -459,8 +459,9 @@ function drawResult(r, checks, status, ocrText, ms) {
     <div class="catline"><select id="catIn" aria-label="${esc(T('category'))}">${CAT.CATEGORIES.map(c => `<option value="${esc(c)}"${c === r.category ? ' selected' : ''}>${esc(I18N.catName(c))}</option>`).join('')}</select>
       <span class="acct" id="acct">${I18N.lang === 'ko' ? esc(T('account', r.account || '')) : ''}</span></div>
     <div class="cardline"><span class="cl">${esc(T('card', r.card && r.card.label || T('unknown')))}</span>
-      ${r.card && (r.card.tail || r.card.head) ? `<span class="seg" id="kindSeg">${['개인', '법인'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span>` : `<span class="acct">${esc(T('noTail'))}</span>`}</div>
-    ${r.card && (r.card.tail || r.card.head) && (!r.card.kind || r.card.kind === '미분류') ? `<div class="newcard" id="newCard">처음 보는 카드예요. <b>개인</b>인지 <b>법인</b>인지 골라 주세요. 다음부터는 자동으로 알아봐요.</div>` : ''}
+      <span class="seg" id="kindSeg">${['개인', '법인'].map(k => `<button type="button" data-kind="${k}" class="${r.card && r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span></div>
+    ${!(r.card && (r.card.tail || r.card.head)) && !(r.card && ['개인', '법인'].includes(r.card.kind)) ? `<div class="acct">${esc(T('noTail'))}</div>` : ''}
+    ${!(r.card && ['개인', '법인'].includes(r.card.kind)) ? `<div class="newcard" id="newCard">${r.card && (r.card.tail || r.card.head) ? '처음 보는 카드예요. <b>개인</b>인지 <b>법인</b>인지 골라 주세요. 다음부터는 자동으로 알아봐요.' : '카드번호를 못 읽었어요. 이 영수증이 <b>개인</b>인지 <b>법인</b>인지 골라 주세요.'}</div>` : ''}
     <div class="meta">${esc(r.date || T('noDate'))} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(I18N.catName(it.category))}</span>` : ''}</td><td class="q">${it.unit ? esc(I18N.num(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(I18N.money(it.amount, cur))}</td></tr>`).join('') || `<tr><td class="empty">${esc(T('noItems'))}</td></tr>`}</table>
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
@@ -477,18 +478,23 @@ $('result').addEventListener('click', async e => {
   if (e.target.id === 'btnStoreOk' && lastItem) { const v = ($('storeIn').value || '').trim(); if (!v) return; await confirmStore(v); const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); return; }
   const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
   // 카드 종류 정하기 -> 이 카드(앞자리·끝자리)는 앞으로 계속 이 종류. 앞만/끝만 보인 기록이 같은 카드면 하나로 합침
-  const kind = b.dataset.kind, card = lastItem.json.result.card;
+  const kind = b.dataset.kind, res = lastItem.json.result, card = res.card = res.card || {};
+  const hasNo = !!(card.tail || card.head);   // 번호를 못 읽었으면 이 영수증에만 적용 (카드 기억은 안 함)
   const dict = ls.get('dict', { stores: {}, corrections: {} }); const kinds = dict.cardKinds = dict.cardKinds || {};
+  if (hasNo) {
   let merged = { co: card.co || CAT.coKey(card.name), head: card.head || '', tail: card.tail || '' }; const old = [];
   for (const k of Object.keys(kinds)) { const c = CAT.cardFromKey(k); if (CAT.cardSame(merged, c)) { merged = CAT.cardMerge(merged, c); old.push(c); delete kinds[k]; } }
   kinds[CAT.cardKey(merged)] = kind;
   ls.set('dict', dict);
   SB.saveCard && SB.signedIn() && SB.saveCard(merged, kind, old).catch(e => console.warn('카드 저장', e));
+  const a0 = hist(); for (const h of a0) if (h.cardo ? CAT.cardSame(h.cardo, merged) : (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail))) h.kind = kind;
+  ls.set('hist', a0);
+  }
   card.kind = kind; lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), card_kind: kind };
   const queued = (await qAll()).some(q => q.id === lastItem.id);
   await qPut(lastItem);
   if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('카드 종류 저장', e); }); }
-  const a = hist(); for (const h of a) if (h.cardo ? CAT.cardSame(h.cardo, merged) : (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail))) h.kind = kind;
+  const a = hist(); const me = a.find(x => x.id === lastItem.id); if (me) me.kind = kind;
   ls.set('hist', a); drawHist();
   const nc = $('newCard'); if (nc) nc.remove();
   $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
