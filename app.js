@@ -13,11 +13,13 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 // ?reset=1 로 열면 이 폰에 남은 영수증 기록·카드 기억·보낼 목록만 지움 (로그인은 유지)
-if (new URLSearchParams(location.search).get('reset') === '1') {
-  for (const k of ['hist', 'dict']) localStorage.removeItem(k);
-  try { indexedDB.deleteDatabase('receipt'); } catch (e) {}
-  history.replaceState(null, '', location.pathname);
-}
+function localReset() { for (const k of ['hist', 'dict']) localStorage.removeItem(k); try { indexedDB.deleteDatabase('receipt'); } catch (e) {} }
+if (new URLSearchParams(location.search).get('reset') === '1') { localReset(); history.replaceState(null, '', location.pathname); }
+document.addEventListener('click', e => {
+  if (e.target.id !== 'btnLocalReset') return;
+  if (!confirm('이 폰에 남은 최근 기록과 카드 기억(개인/법인)을 지울까요? 서버에 저장된 영수증은 그대로예요.')) return;
+  localReset(); setTimeout(() => location.reload(), 300);
+});
 const T = (k, ...a) => I18N.t(k, ...a);
 const ocrMsg = m => String(m).replace('검출 모델', T('detModel')).replace('인식 모델', T('recModel')).replace('모델 준비 중…', T('modelPrep'));
 const upLabel = u => ({ uploaded: T('uploaded'), sent: T('sent'), waiting: T('waiting'), '업로드됨': T('uploaded'), '보냄': T('sent'), '대기 중': T('waiting') }[u] || u || '');
