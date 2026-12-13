@@ -403,7 +403,10 @@ async function processFile(file, cap) {
     let f = null;
     try { await LM.load('line_model.json?v=lm1'); f = LM.fields(texts, RP.parseDate); RP.useContext(r, f, texts); } catch (e) { console.warn('문맥 모델', e); }
     // 주소의 지역 이름과 전국 상가 이름으로 상호 글자 바로잡기 (융산대공원 → 울산대공원). 자료는 처음 한 번만 내려받음 (약 300KB)
-    try { if (!window.NAMES_OK) { RP.setNames(await (await fetch('nametri.json?v=n1')).json()); window.NAMES_OK = true; } RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
+    try { if (!window.NAMES_OK) { RP.setNames(await (await fetch('nametri.json?v=n1')).json()); window.NAMES_OK = true; } } catch (e) { console.warn('상호 글자', e); }
+    // 상호 종합 판단: 이름표·상호줄·전표 TID·사업자번호 줄·체인 사전·대표 메뉴를 함께 보고 고름 (기기 안에서, 무료)
+    try { RP.decideStore(r, texts); } catch (e) { console.warn('상호 종합', e); }
+    try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);

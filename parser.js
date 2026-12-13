@@ -144,9 +144,10 @@ const RP = (() => {
       if (c8.size === 1) r.approval = [...c8][0];
     }
     for (const l of lines) {
-      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
+      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|(?<=^|\s)[0Oㅇ○]\s*호(?=\s*[:：])|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
         l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
+      if (m) m[1] = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '');
       if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 3) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
     }
     if (!r.store) for (const l of lines) {   // 카드 단말기 전표(KIS 등): '대표자(TEL:0212345678)   상호' → 전화 칸 오른쪽이 상호
@@ -276,7 +277,7 @@ const RP = (() => {
     '다이소', '올리브영', '스타벅스', 'STARBUCKS', '투썸', '이디야', '메가커피', '메가MGC', '컴포즈', '빽다방', '파리바게뜨', '뚜레쥬르',
     '맥도날드', '버거킹', '롯데리아', 'KFC', '맘스터치', '배스킨', '던킨', '교촌', 'BBQ', 'BHC', '노브랜드', '하나로마트', '농협', '쿠팡',
     'SK에너지', 'GS칼텍스', 'S-OIL', '현대오일뱅크', 'KT', 'SKT', 'SK브로드밴드', 'LG U+', 'LGU+', '한국전력', '도시가스', '상수도', '카카오T'];
-  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|주소|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표|승인$|신용승인/i;
+  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|(?<![가-힣])주소|가맹점주소|실제와\s*다른|신고\s*안내|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표|승인$|신용승인/i;
   const ADDR_LINE = /특별시|광역시|특별자치|[가-힣]{1,10}\s?\d{0,3}\s?(?:대로|로|길)\s*\d{1,4}(?!\d*\s*호?점)|(?:^|\s)[가-힣]{1,4}(?:시|군|구)\s+[가-힣]{1,5}(?:구|읍|면|동)(?:\s|$)/;
   const BRANCH_ONLY = /^[가-힣0-9]{1,12}(점|지점|직영점|본점|역점|호점|센터점)$/;
   const HEADER_ANCHOR = /사업자|주소|대표|전화|te[l1]|등록번호/i;
@@ -296,6 +297,7 @@ const RP = (() => {
 
   function cleanStore(text) {
     if (BIZ_RE.test(text) || /\s\/\s/.test(text)) text = text.split(/\s*[/|]\s*|(?<!\d)\d{3}\s*[-.]\s*\d{2}\s*[-.]\s*\d{5}/)[0] || text;   // '상호(지점) / 사업자번호 / 대표자' 한 줄 → 앞 칸만
+    text = text.replace(/^\s*\[+\s*영\s*수\s*증\s*\]+\s*|^\s*\[+|\]+\s*$/g, '');
     text = text.replace(/\(\s*[주유]\s*\)|㈜|주식회사|유한회사/g, ' ').replace(/\s*(요금\s*청구서?|청구서|고지서)\s*$/, '');   // 회사 꾸밈말 ('(주)소문난순대'의 '주 소'가 '주소'로 읽히지 않게)
     const toks = text.replace(/[^가-힣A-Za-z0-9&\-\s:]/g, ' ').split(/\s+/).filter(w => w &&
       !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w) && !/[가-힣]*\d+\s*(호점|차점|번가점)$/.test(w) &&
@@ -308,7 +310,7 @@ const RP = (() => {
     let s = toks.join(' ');
     if (/^(?:[가-힣]\s)+[가-힣]$/.test(s)) s = s.replace(/\s/g, '');
     const k = s.replace(/\s/g, '');
-    if (!SUFFIX_WORDS.some(x => k.endsWith(x))) {
+    if (!SUFFIX_WORDS.some(x => k.endsWith(x)) && !(TRI && /^[가-힣]+$/.test(k) && unknownTri(k) === 0)) {   // 이미 '있을 법한' 이름(○○스토리, ○○유통)은 끝말을 고치지 않음
       for (const w of [...SUFFIX_WORDS].sort((a, b) => b.length - a.length)) {
         const tail = k.slice(-w.length);
         if (w.length >= 3 && k.length > w.length && tail !== w && tail.slice(0, -1) === w.slice(0, -1)) {   // PC와 같게 3글자 이상 끝말만
@@ -522,6 +524,158 @@ const RP = (() => {
     return r;
   }
 
-  return { fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  // ---------- 상호 종합 판단 (무료, 기기 안에서): 후보를 모두 모은 뒤 증거를 더해 한 곳에서 고름
+  // 후보: 지금 고른 상호, '상호/사업자번호/대표' 줄의 앞 칸, 카드 전표의 'OO TID' 앞, 체인 사전과 글자 모양이 비슷한 머리줄, 대표 메뉴로 알아낸 브랜드
+  // 증거: 이름표, 체인 사전, 사업자번호·주소 줄과의 거리, 메뉴가 말하는 브랜드와 일치. 벌점: 요청문·광고 문구·품목 줄·대표자 이름
+  const MENU_BRAND = [
+    ['맘스터치', /싸이버거|싸이순살|싸이플렉스|불싸이|딥치즈버거|휠렛버거|인크레더블버거/],
+    ['메가MGC커피', /메가리카노|메가초코|메가에이드/],
+    ['지코바치킨', /순살양[념녕]구이|순살소금구이|숯불양념구이|숯불소금구이|뼈양념구이/],
+    ['버거킹', /와퍼|콰트로치즈와퍼|몬스터와퍼/],
+    ['맥도날드', /빅맥|맥스파이시|상하이버거|맥너겟|맥모닝|맥플러리/],
+    ['롯데리아', /데리버거|리아\s*불고기|핫크리스피버거|모짜렐라인더버거/],
+    ['교촌치킨', /허니콤보|레드콤보|교촌오리지[날널]|살살치킨/],
+    ['BHC', /뿌링클|맛초킹|골드킹|하바네로/],
+    ['BBQ', /황금올리브/],
+    ['굽네치킨', /고추바사삭|볼케이노|갈비천왕/],
+    ['네네치킨', /스노윙/],
+    ['처갓집양념치킨', /슈프림양념/],
+    ['빽다방', /앗메리카노|빽스치노|원조커피/],
+    ['배스킨라빈스', /엄마는외계인|아몬드봉봉|민트초콜릿칩|파인트|패밀리\(?\d/],
+    ['스타벅스', /자바\s*칩\s*프라푸치노|돌체\s*콜드\s*브루|슈크림\s*라떼|STARBUCKS/i],
+    ['엽기떡볶이', /엽기떡볶이|엽기오뎅/],
+    ['서브웨이', /이탈리안\s*비엠티|에그마요|써브웨이클럽|15cm|30cm/],
+    ['투썸플레이스', /스트로베리\s*초콜릿\s*생크림|떠먹는\s*스트로베리/],
+  ];
+  const BAD_STORE = /주세요|넣어|빼\s*주|감사합니다|입니다|하세요|드립니다|되세요|!|^\s*\[(포장|매장|배달)\]|\((ICE|HOT)\)|요청|주문내역|주문번호|대기번호/i;
+  let KIDX = null;   // 체인 이름 글자 색인 (비슷한 글자 찾기용, 처음 한 번)
+  function chainIndex() {
+    if (KIDX || !KCH) return KIDX;
+    KIDX = { names: [], post: new Map() };
+    for (const [k, d] of KCH) {
+      if (k.length < 4 || k.length > 10 || !/^[가-힣]+$/.test(k)) continue;
+      const id = KIDX.names.push([k, d]) - 1;
+      for (const c of new Set(k)) { let a = KIDX.post.get(c); if (!a) KIDX.post.set(c, a = []); a.push(id); }
+    }
+    return KIDX;
+  }
+  function unknownTri(str) { const p = ['^', ...str.replace(/\s/g, ''), '$']; let n = 0; for (let j = 0; j + 3 <= p.length; j++) if (!TRI.has(p.slice(j, j + 3).join(''))) n++; return n; }
+  function subCost(a, b) { if (a === b) return 0; const g = glyphCost(a, b); return g <= 1.5 ? g * 0.7 : 1.5; }
+  function fuzzyFind(pat, text) {   // text 안에서 pat 과 가장 비슷한 부분 (시작·끝 자유). [거리, 시작, 끝]
+    const m = pat.length, n = text.length; let prev = new Array(m + 1), cur = new Array(m + 1), st = new Array(m + 1), pst = new Array(m + 1);
+    for (let i = 0; i <= m; i++) { prev[i] = i; pst[i] = 0; }
+    let best = [prev[m], 0, 0];
+    for (let j = 1; j <= n; j++) {
+      cur[0] = 0; st[0] = j;
+      for (let i = 1; i <= m; i++) {
+        const s = prev[i - 1] + subCost(pat[i - 1], text[j - 1]), d = prev[i] + 1, ins = cur[i - 1] + 1;
+        if (s <= d && s <= ins) { cur[i] = s; st[i] = pst[i - 1]; } else if (d <= ins) { cur[i] = d; st[i] = pst[i]; } else { cur[i] = ins; st[i] = st[i - 1]; }
+      }
+      if (cur[m] < best[0]) best = [cur[m], st[m], j];
+      [prev, cur] = [cur, prev]; [pst, st] = [st, pst];
+    }
+    return best;
+  }
+  function fuzzyChain(line) {   // 줄 안에 글자 모양이 조금 틀린 체인 이름이 있으면 [체인, 거리, 줄에서 그 부분]
+    const X = chainIndex(); if (!X) return null;
+    const t = line.replace(/[^가-힣]/g, ''); if (t.length < 3) return null;
+    const cnt = new Map();
+    for (const c of new Set(t)) for (const id of X.post.get(c) || []) cnt.set(id, (cnt.get(id) || 0) + 1);
+    let best = null;
+    for (const [id, c] of cnt) {
+      const [k, d] = X.names[id];
+      if (c < k.length - 2 || c < 3) continue;
+      const [dist, s, e] = fuzzyFind(k, t);
+      if (dist === 0) { if (!best || best[1] > 0 || k.length > best[3]) best = [d, 0, t.slice(s, e), k.length]; continue; }
+      if (dist > Math.min(0.34 * k.length, 2.2)) continue;
+      const sc = dist - k.length * 0.05;
+      if (!best || sc < best[1] - best[3] * 0.05) best = [d, dist, t.slice(s, e), k.length];
+    }
+    return best;
+  }
+  function menuBrand(texts) {
+    const all = texts.join('\n');
+    for (const [b, re] of MENU_BRAND) if (re.test(all)) return b;
+    return '';
+  }
+  function decideStore(r, texts) {
+    if (/사전|사람확인/.test(r.store_src || '') || r.dict_hit) return r;
+    const lines = texts.map(t => t.replace(/^\s*\[\s*영\s*수\s*증\s*\]+\s*/, '').trim()).filter(Boolean);
+    const anchor = lines.findIndex(l => /사\s*업\s*자|(?<!\d)\d{3}\s*-\s*\d{2}\s*-\s*\d{5}(?!\d)/.test(l));   // 사업자번호 줄
+    const headN = Math.min(lines.length, Math.max(anchor < 0 ? 6 : anchor + 2, 6), 10);
+    const head = lines.slice(0, headN), C = [];
+    const add = (s, sc, src) => { s = (s || '').trim(); if (s && /[가-힣A-Za-z]{2,}/.test(s)) C.push({ s, sc, src }); };
+    const srcScore = { label: 9, 표기: 9, 전표: 6, 체인사전: 6, 글자보정: 5 };
+    add(r.store, r.store ? (srcScore[r.store_src] ?? (/문맥/.test(r.store_src) ? 3.5 : 3)) : 0, r.store_src || '');
+    head.forEach((l, i) => {
+      if (/\//.test(l) && /\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|\d{2,4}-\d{3,4}-\d{4}/.test(l + ' ' + (lines[i + 1] || ''))) {   // '상호/사업자번호/대표' 줄
+        const p = l.split('/')[0].trim(); if (storeScore(p, 1)[0] >= 3) add(cleanStore(p), 7, '상호줄');
+      }
+      const t = l.match(/^([가-힣A-Za-z0-9()&\s]{2,24}?)\s+TID\s*[:：]/i);   // 카드 전표 'OO TID:'
+      if (t && storeScore(t[1], 1)[0] >= 3) add(cleanStore(t[1]), 7, '전표TID');
+      const part = l.split(/tel|전화|주소|사업자|대표|TID/i)[0], ph = part.replace(/[가-힣]{2,8}점(?=[\s\d)]|$)/g, '').replace(/[^가-힣]/g, '');
+      let fc = !ADDR_LINE.test(l) && !BAD_STORE.test(l) && fuzzyChain(part);
+      if (fc && (fc[1] === 0 || fc[2].length !== knorm(fc[0]).length || fc[2].length < 0.6 * ph.length)) fc = null;   // 글자 모양만 틀린 체인 이름 (그대로 있는 체인은 체인사전이 이미 봄)
+      if (fc && TRI && unknownTri(fc[2]) === 0) fc = null;   // 읽힌 글자가 이미 세상에 있는 이름이면 고치지 않음 (아담식당 → 미담식당 X)
+      if (fc) {
+        const raw = part.replace(/\s/g, ''), k = raw.indexOf(fc[2]);
+        const fixed = k >= 0 ? raw.slice(0, k) + fc[0] + raw.slice(k + fc[2].length) : fc[0];
+        const nx = lines[i + 1] && strip(lines[i + 1]).match(/^[^가-힣]*([가-힣]{2,8}점)$/);
+        add(cleanStore(nx && !/점$/.test(fixed) ? fixed + ' ' + nx[1] : fixed), 5.5 - 1.5 * fc[1], '체인사전(비슷)');
+      }
+    });
+    for (let i = anchor - 1; i >= Math.max(0, anchor - 2); i--) {   // 사업자번호 줄 바로 위 줄 = 상호 자리 (영수증 배치)
+      const l = lines[i]; if (ADDR_LINE.test(l) || BAD_STORE.test(l) || /\d{2,4}-\d{3,4}-\d{4}/.test(l) || /외\s*\d+\s*명|대\s*표/.test(l)) continue;   // 대표자 이름 줄('홍길동 외 1명')은 건너뜀
+      const [sc, sv] = storeScore(l.split('/')[0], 1); if (sc >= 3) { add(sv, 5, '사업자줄위'); break; }
+    }
+    if (anchor >= 0) {   // 사업자번호와 같은 줄 앞부분: '병영점 기아오토큐 박정환 620-12-66833' → 대표자 이름 빼고, 지점이 앞이면 뒤로
+      let p = lines[anchor].split(/(?<!\d)\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|사\s*업\s*자|대\s*표|tel|전화/i)[0].replace(/[^가-힣A-Za-z0-9()&\s]/g, ' ').trim();
+      let tk = p.split(/\s+/).filter(Boolean);
+      if (tk.length >= 2 && /^[가-힣]{2,3}$/.test(tk[tk.length - 1]) && !STORE_SUFFIX.test(tk[tk.length - 1]) && !(KCH && KCH.has(knorm(tk[tk.length - 1])))) tk.pop();   // 끝의 사람 이름
+      if (tk.length >= 2 && /^[가-힣]{2,8}점$/.test(tk[0]) && !/점$/.test(tk[tk.length - 1])) tk = tk.slice(1).concat(tk[0]);
+      p = tk.join(' ');
+      if (p && !BAD_STORE.test(p) && !ADDR_LINE.test(p) && storeScore(p, 1)[0] >= 3) add(cleanStore(p), 5, '사업자줄');
+    }
+    { const l0 = lines[0] || ''; if (!BAD_STORE.test(l0) && !ADDR_LINE.test(l0) && !/외\s*\d+\s*명/.test(l0)) { const [sc, sv] = storeScore(l0, 1); if (sc >= 3) add(sv, 4, '첫줄'); } }   // 맨 윗줄 = 상호 자리
+    const mb = menuBrand(texts);
+    if (mb) {
+      const br = head.map(l => (strip(l).match(/([가-힣]{2,8}점)(?=\d|$)/) || [])[1]).find(Boolean);
+      add(br ? mb + ' ' + alignToAddress(br, lines) : mb, 5, '메뉴');
+    }
+    const kn = s => s.replace(/\s/g, '').toLowerCase();
+    for (const c of C) {
+      if (BAD_STORE.test(c.s)) c.sc -= 6;
+      if (r.items.some(it => it.name && kn(it.name).length >= 2 && !head.some(l => kn(l).includes(kn(it.name))) && (kn(c.s).includes(kn(it.name)) || kn(it.name).includes(kn(c.s))))) c.sc -= 4;   // 품목 이름
+      if (mb && kn(c.s).includes(kn(mb))) c.sc += 3;
+      if (KCH && chainIn(c.s)) c.sc += 1;
+      for (const d of C) if (d !== c && d.src !== c.src && sim(c.s, d.s) >= 0.6) c.sc += 1;   // 다른 길로도 같은 이름
+    }
+    C.sort((a, b) => b.sc - a.sc);
+    const best = C[0];
+    if (best && TRI && !/체인|메뉴/.test(best.src) && unknownTri(best.s) > 0) {   // 고른 이름에 세상에 없는 이음이 있으면 체인 이름으로 바로잡기 (손정보쌍 → 손정보쌈)
+      const fc = fuzzyChain(best.s), h = best.s.replace(/[가-힣]{2,8}점(?=\s|$)/g, '').replace(/[^가-힣]/g, '');
+      if (fc && fc[1] > 0 && fc[1] <= 1 && fc[2].length === knorm(fc[0]).length && fc[2].length >= 0.6 * h.length) {   // 글자 바꿈만, 고친 뒤 더 '있을 법한' 이름일 때만
+        const i = best.s.indexOf(fc[2]), t = i >= 0 ? best.s.slice(0, i) + fc[0] + best.s.slice(i + fc[2].length) : '';
+        if (t && known(t) >= known(best.s) + 2) best.s = t;
+      }
+    }
+    if (best && best.sc >= 3 && best.s !== r.store) { r.store_rule = r.store; r.store = best.s; r.store_src = '종합:' + best.src; }
+    else if (best && best.sc < 3 && r.store && BAD_STORE.test(r.store)) { r.store_rule = r.store; r.store = ''; r.store_src = ''; }
+    return r;
+  }
+  function alignToAddress(branch, lines) {   // '절선하이원점' + 주소 '정선군' → '정선하이원점'
+    const addr = lines.filter(l => ADDR_LINE.test(l) || /[가-힣]{2}(?:시|군|구|동|읍|면)/.test(l)).join(' ').replace(/[^가-힣]/g, '');
+    for (const L of [3, 2]) {
+      const stem = branch.slice(0, L);
+      if (addr.includes(stem)) return branch;
+      for (let i = 0; i + L <= addr.length; i++) {
+        const w = addr.slice(i, i + L); let c = 0; for (let j = 0; j < L; j++) c += w[j] === stem[j] ? 0 : glyphCost(w[j], stem[j]);
+        if (c > 0 && c <= 0.8) return w + branch.slice(L);
+      }
+    }
+    return branch;
+  }
+
+  return { decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
