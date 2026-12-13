@@ -1,8 +1,8 @@
 // 수퍼베이스 저장 (찍자마자 바로). 로그인: 이메일 + 비밀번호 (사람이 직접 입력).
 // 공개 키(publishable)는 원래 앱에 넣는 키. 데이터는 RLS로 로그인한 가구만 보고, 본인 것만 고침.
 const SB = (() => {
-const URL_ = 'https://nvdcxdxcssvddhwclkhv.supabase.co';
-const KEY = 'sb_publishable_9nDAsfS3FiZpNYx6HwUqYg_A21izvvb';
+const URL_ = 'https://iiiegkaaphjtqbcampug.supabase.co';
+const KEY = 'sb_publishable_uGTrO-pThs04MJX6P4v0_Q_CsbHPjBT';
 const PHOTO = 'temp';   // 'temp' = 사진을 잠깐 올리고 PC가 받은 뒤 지움 / 'none' = 사진은 안 올림
 const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const set = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
