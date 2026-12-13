@@ -496,9 +496,28 @@ const RP = (() => {
     return [...out];
   }
   // 사전·사업자번호로 확인된 상호는 두고, 나머지를 고치면 '글자보정'으로 표시 (사람 확인을 한 번 거침)
+  // 지점 이름은 낱말 사전이 아니라 영수증 주소의 동네 이름으로 맞춤: 주소에 '옥동'이 있는데 상호가 '옥돔점'/'독동점'이면 '옥동점'
+  function fixBranch(name, text) {
+    const dongs = new Set(); for (const m of text.matchAll(/([가-힣]{1,3}(?:동|읍|면|리|가))(?=[\s),.\d]|$)/g)) dongs.add(m[1]);
+    const m = name.match(/([가-힣]{2,6})(지점|점)(?=$|[\s)])/); if (!m) return name;
+    let best = null, bd = 9;
+    for (let L = 2; L <= Math.min(4, m[1].length); L++) {
+      const stem = m[1].slice(-L); if (dongs.has(stem) || dongs.has(stem + '동')) return name;
+      if (L === 2 && TRI && (TRI.get(stem + m[2][0]) || 0) >= 80) return name;   // '목동점'처럼 흔한 지점 이름은 그대로 (다른 동네 지점일 수 있음)
+      for (const d of dongs) for (const c of [d, d.slice(0, -1)]) {
+        if (c.length !== L || c.length < 2) continue;
+        let cost = 0; for (let i = 0; i < L; i++) if (c[i] !== stem[i]) cost += glyphCost(c[i], stem[i]);
+        if (cost > 0 && cost < bd) { bd = cost; best = [stem, c]; }
+      }
+    }
+    if (!best || bd > 1.5) return name;
+    const at = m.index + m[1].length - best[0].length;
+    return name.slice(0, at) + best[1] + name.slice(at + best[0].length);
+  }
   function fixStore(r, lines) {
     if (!r.store || r.dict_hit || /사전|사람확인/.test(r.store_src || '')) return r;
-    const n = fixName(r.store, placesOf(lines.join('\n')));
+    const text = lines.join('\n');
+    const n = fixBranch(fixName(r.store, placesOf(text)), text);
     if (n !== r.store) { r.store_read = r.store; r.store = n; r.store_src = '글자보정'; }
     return r;
   }
