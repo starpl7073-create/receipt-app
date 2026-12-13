@@ -79,7 +79,7 @@ async function save(x) {
     date: day(r.date), time: r.time || null, approval: r.approval || null,
     supply: int(r.supply), vat: int(r.vat), discount: int(r.discount), total: int(r.total),
     currency: r.currency || 'KRW', category: r.category || null,
-    card_company: card.name || null, card_last4: card.tail || null,
+    card_company: card.name || null, card_last4: card.tail || null, card_head: card.head || null,
     card_kind: ['개인', '법인', '미분류'].includes(card.kind) ? card.kind : null,
     result: r, checks: x.json.checks || [], ocr_text: x.json.ocr_text || null, capture: x.json.capture || null,
     created_at: x.json.created || undefined,
@@ -98,6 +98,18 @@ async function list(from, to) {
   const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
   return (await api('/rest/v1/rc_receipts?' + q)).json();
 }
+// 카드 종류 기억(우리집 공유): 카드사 + 앞자리 + 끝자리 -> 개인/법인
+async function loadCards() {
+  const rows = await (await api('/rest/v1/rc_cards?select=company,head,last4,kind')).json();
+  const out = {}; for (const r of rows) out[[r.company, r.head, r.last4].join('|')] = r.kind; return out;
+}
+async function saveCard(c, kind, old = []) {
+  const m = await me();
+  for (const o of old) { if (o.co === c.co && o.head === c.head && o.tail === c.tail) continue;
+    await api(`/rest/v1/rc_cards?company=eq.${encodeURIComponent(o.co || '')}&head=eq.${encodeURIComponent(o.head || '')}&last4=eq.${encodeURIComponent(o.tail || '')}`, { method: 'DELETE' }).catch(() => {}); }
+  await api('/rest/v1/rc_cards?on_conflict=household_id,company,head,last4', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ household_id: m.household_id, owner_id: m.user_id, company: c.co || '', head: c.head || '', last4: c.tail || '', kind }) });
+}
 async function members() { return (await api('/rest/v1/rc_members?select=user_id,name')).json(); }
-return { list, members, signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+return { list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();

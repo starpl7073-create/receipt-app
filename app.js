@@ -421,7 +421,7 @@ async function processFile(file, cap) {
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0), capture: cap || null };
   await qPut({ id, blob, json });
   lastItem = { id, blob, json };
-  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, kind: r.card.kind });
+  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, cardo: { co: r.card.co, head: r.card.head, tail: r.card.tail }, kind: r.card.kind });
   drawResult(r, checks, status, ocrText, json.ms);
   setSt(T('done', (json.ms / 1000).toFixed(1)), 1);
   flush();
@@ -459,7 +459,8 @@ function drawResult(r, checks, status, ocrText, ms) {
     <div class="catline"><select id="catIn" aria-label="${esc(T('category'))}">${CAT.CATEGORIES.map(c => `<option value="${esc(c)}"${c === r.category ? ' selected' : ''}>${esc(I18N.catName(c))}</option>`).join('')}</select>
       <span class="acct" id="acct">${I18N.lang === 'ko' ? esc(T('account', r.account || '')) : ''}</span></div>
     <div class="cardline"><span class="cl">${esc(T('card', r.card && r.card.label || T('unknown')))}</span>
-      ${r.card && r.card.tail ? `<span class="seg" id="kindSeg">${['법인', '개인', '미분류'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span>` : `<span class="acct">${esc(T('noTail'))}</span>`}</div>
+      ${r.card && (r.card.tail || r.card.head) ? `<span class="seg" id="kindSeg">${['개인', '법인'].map(k => `<button type="button" data-kind="${k}" class="${r.card.kind === k ? 'on' : ''}">${esc(I18N.kindName(k))}</button>`).join('')}</span>` : `<span class="acct">${esc(T('noTail'))}</span>`}</div>
+    ${r.card && (r.card.tail || r.card.head) && (!r.card.kind || r.card.kind === '미분류') ? `<div class="newcard" id="newCard">처음 보는 카드예요. <b>개인</b>인지 <b>법인</b>인지 골라 주세요. 다음부터는 자동으로 알아봐요.</div>` : ''}
     <div class="meta">${esc(r.date || T('noDate'))} ${esc(r.time || '')}${r.bizNo ? ' · ' + esc(r.bizNo) : ''}</div>
     <table class="items">${r.items.map(it => `<tr><td>${esc(it.name)}${it.category && it.category !== r.category ? ` <span class="ic">${esc(I18N.catName(it.category))}</span>` : ''}</td><td class="q">${it.unit ? esc(I18N.num(it.unit)) + '×' + esc(it.qty) : ''}</td><td class="n">${esc(I18N.money(it.amount, cur))}</td></tr>`).join('') || `<tr><td class="empty">${esc(T('noItems'))}</td></tr>`}</table>
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
@@ -475,17 +476,21 @@ $('result').addEventListener('click', async e => {
   if (e.target.id === 'btnShare' && lastItem) return shareItem(lastItem);
   if (e.target.id === 'btnStoreOk' && lastItem) { const v = ($('storeIn').value || '').trim(); if (!v) return; await confirmStore(v); const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); return; }
   const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
-  // 카드 종류 정하기 -> 이 카드(끝 네 자리)는 앞으로 계속 이 종류 + PC에도 전달
+  // 카드 종류 정하기 -> 이 카드(앞자리·끝자리)는 앞으로 계속 이 종류. 앞만/끝만 보인 기록이 같은 카드면 하나로 합침
   const kind = b.dataset.kind, card = lastItem.json.result.card;
-  const dict = ls.get('dict', { stores: {}, corrections: {} }); dict.cardKinds = dict.cardKinds || {};
-  if (kind === '미분류') delete dict.cardKinds['끝:' + card.tail]; else dict.cardKinds['끝:' + card.tail] = kind;
+  const dict = ls.get('dict', { stores: {}, corrections: {} }); const kinds = dict.cardKinds = dict.cardKinds || {};
+  let merged = { co: card.co || CAT.coKey(card.name), head: card.head || '', tail: card.tail || '' }; const old = [];
+  for (const k of Object.keys(kinds)) { const c = CAT.cardFromKey(k); if (CAT.cardSame(merged, c)) { merged = CAT.cardMerge(merged, c); old.push(c); delete kinds[k]; } }
+  kinds[CAT.cardKey(merged)] = kind;
   ls.set('dict', dict);
+  SB.saveCard && SB.signedIn() && SB.saveCard(merged, kind, old).catch(e => console.warn('카드 저장', e));
   card.kind = kind; lastItem.json.confirmed = { ...(lastItem.json.confirmed || {}), card_kind: kind };
   const queued = (await qAll()).some(q => q.id === lastItem.id);
   await qPut(lastItem);
-  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('상호 확인 저장', e); }); }   // 이미 올라간 영수증이면 고친 상호만 다시 저장
-  const a = hist(); for (const h of a) if (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail)) h.kind = kind;
+  if (!queued && await SB.token()) { await qDel(lastItem.id); SB.save({ ...lastItem, blob: null }).catch(e => { qPut(lastItem); console.warn('카드 종류 저장', e); }); }
+  const a = hist(); for (const h of a) if (h.cardo ? CAT.cardSame(h.cardo, merged) : (h.card && card.tail && CAT.tailMatch((h.card.split('·')[1] || ''), card.tail))) h.kind = kind;
   ls.set('hist', a); drawHist();
+  const nc = $('newCard'); if (nc) nc.remove();
   $('kindSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
 });
 // 가게 이름 고치기 -> 폰 사전에 기억 + PC로 보낼 결과에 '사람이 확인한 값'으로 표시
@@ -664,6 +669,8 @@ document.addEventListener('i18n', () => {
   // 언어를 고른 뒤(또는 이미 골랐으면 바로) 로그인 화면
   gate(); if (oauthErr) openSb(oauthErr);
   if ($('langDlg').open) $('langDlg').addEventListener('close', gate, { once: true });
+  // 우리집이 정해 둔 카드 종류(개인/법인) 받아오기
+  if (SB.signedIn()) SB.loadCards().then(k => { const d = ls.get('dict', { stores: {}, corrections: {} }); d.cardKinds = { ...(d.cardKinds || {}), ...k }; ls.set('dict', d); }).catch(() => {});
   await refreshWho();
   if (await SB.token()) flush();
   else if (await accessToken()) {

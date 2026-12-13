@@ -78,16 +78,40 @@ function classify(r, learned = {}) {
   return r;
 }
 
-// ===== 카드: 카드사 + 끝 네 자리만 다룬다 =====
+// ===== 카드: 카드사 + 앞 최대 6자리 + 끝 4자리만 다룬다 (가게마다 앞자리만, 끝자리만, 둘 다 찍힘) =====
 const CARD_CO = '(KB국민|국민|신한|삼성|현대|롯데|하나|우리|BC|비씨|NH농협|농협|씨티|IBK|기업|카카오뱅크|카카오|토스|케이뱅크|수협|광주|전북|제주|경남|부산|대구|SC제일|우체국)';
 const CARD_NAME_RE = new RegExp(CARD_CO + '\\s*(법인|기업|체크|개인)?\\s*카드');
-const CARD_NO_RE = /(?<!\d)(\d{4}[\s-]?\d{2,4}[\d*\s-]{3,}[\d*])/;
+const CARD_NO_RE = /(?<![\d*])([\d*]{4}[\s-]?[\d*]{2,4}[\d*\s-]{3,}[\d*])/;
 function cardTail(no) {
   const d = (no || '').replace(/[^\d*]/g, '');
   if (d.length - d.replace(/\*+$/, '').length >= 2) return '';
   const t = d.length >= 4 ? d.slice(-4) : d;
   return /\d/.test(t) ? t : '';
 }
+function cardHead(no) {
+  const m = (no || '').replace(/[^\d*]/g, '').match(/^\d{4,6}/);
+  return m ? m[0] : '';
+}
+const coKey = c => ((c || '').replace(/\s/g, '').match(new RegExp('^' + CARD_CO)) || [])[1]?.replace(/^KB/, '').replace(/^비씨$/, 'BC').replace(/^NH/, '') || '';
+// 같은 카드인가: 카드사가 둘 다 있으면 같아야 하고, 둘 다 보이는 자리(앞·끝)가 모두 같고 겹친 숫자가 4개 이상
+function cardSame(a, b) {
+  if (!a || !b) return false;
+  const ca = coKey(a.co || a.name), cb = coKey(b.co || b.name);
+  if (ca && cb && ca !== cb) return false;
+  let n = 0;
+  const ha = a.head || '', hb = b.head || '';
+  for (let i = 0; i < Math.min(ha.length, hb.length); i++) { if (ha[i] !== hb[i]) return false; n++; }
+  const ta = (a.tail || '').padStart(4, '*'), tb = (b.tail || '').padStart(4, '*');
+  if (a.tail && b.tail) for (let i = 0; i < 4; i++) { if (ta[i] === '*' || tb[i] === '*') continue; if (ta[i] !== tb[i]) return false; n++; }
+  return n >= 4;
+}
+// 저장 열쇠: '카드사|앞자리|끝자리'. 예전 '끝:1234' 도 읽음
+function cardFromKey(k) {
+  if (k.startsWith('끝:')) return { co: '', head: '', tail: k.slice(2) };
+  const [co, head, tail] = k.split('|'); return { co: co || '', head: head || '', tail: tail || '' };
+}
+const cardKey = c => [coKey(c.co || c.name), c.head || '', c.tail || ''].join('|');
+function cardMerge(a, b) { return { co: coKey(a.co || a.name) || coKey(b.co || b.name), head: (a.head || '').length >= (b.head || '').length ? a.head || '' : b.head, tail: a.tail || b.tail || '' }; }
 function tailMatch(a, b) {
   if (!a || !b) return false;
   a = a.slice(-4).padStart(4, '*'); b = b.slice(-4).padStart(4, '*');
@@ -107,16 +131,17 @@ function parseCard(lines) {
     if (!/카\s*드\s*번\s*호/.test(lines[i]) && !lines[i].includes('*')) continue;
     for (const c of [lines[i], lines[i + 1] || '', lines[i - 1] || '']) {
       const m = c.replace(/(\*\s*)\s\d{5,}.*/, '$1').match(CARD_NO_RE);   // '123456** 01234567' 뒤의 승인번호를 카드 끝자리로 읽지 않게
-      if (m && m[1].includes('*') && (m[1].match(/\d/g) || []).length >= 6) { no = m[1].replace(/\s/g, ''); break; }
+      if (m && m[1].includes('*') && (m[1].match(/\d/g) || []).length >= 4) { no = m[1].replace(/\s/g, ''); break; }
     }
   }
-  const tail = cardTail(no), co = (name.replace(/\s/g, '').match(new RegExp('^' + CARD_CO)) || [])[1] || name;
-  return { name, tail, label: (co + (tail ? ' ·' + tail : '')).trim() };
+  const tail = cardTail(no), head = cardHead(no), co = (name.replace(/\s/g, '').match(new RegExp('^' + CARD_CO)) || [])[1] || name;
+  return { name, co: coKey(name), head, tail, label: cardLabel({ co, head, tail }) };
 }
-// kinds: { '끝:0451': '개인' }
+function cardLabel(c) { return ((c.co || '') + (c.head ? ' ' + c.head.slice(0, 4) + '…' : '') + (c.tail ? (c.head ? '' : ' ') + '·' + c.tail : '')).trim(); }
+// kinds: { '신한|510554|1234': '법인', '끝:0451': '개인' }
 function cardKind(card, kinds = {}) {
-  for (const [k, v] of Object.entries(kinds)) if (tailMatch(card.tail, k.slice(2))) return v;
+  for (const [k, v] of Object.entries(kinds)) if (cardSame(card, cardFromKey(k))) return v;
   return /법인|기업/.test(card.name) ? '법인' : '미분류';
 }
-return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory, parseCard, cardKind, cardTail, tailMatch };
+return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory, parseCard, cardKind, cardTail, cardHead, tailMatch, cardSame, cardKey, cardFromKey, cardMerge, cardLabel, coKey };
 })();
