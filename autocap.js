@@ -1,17 +1,21 @@
 // 자동 촬영 (신분증 찍기처럼): 카메라 화면에서 영수증 테두리를 잡아 보여 주고,
-// 네 모서리·기울기·흔들림·밝기·초점이 괜찮으면 저절로 찍는다. 기준은 느슨/보통/엄격 중 고름(기본 느슨).
-// 일정 시간 안 맞으면 그냥 찍기(설정), 찍기 버튼은 언제나 누를 수 있음.
+// 네 모서리·기울기·흔들림·밝기·초점·글자 크기가 글자를 읽을 만큼 괜찮을 때만 저절로 찍는다. 기준은 느슨/보통/꼼꼼 (기본 보통).
+// 안 맞으면 절대 저절로 찍지 않고, 오래 걸리면 '수동 찍기' 버튼을 깜빡여 사용자가 직접 누르게 한다.
 // 사진첩 사진은 같은 검사(흐림·잘림·어두움)로 경고만 띄운다. 인식 과정(photofix·ocr)은 건드리지 않는다.
 const AutoCap = (() => {
   // ===== 기준 =====
+  // minPx: 영수증 가로(짧은 변)가 실제 사진에서 이만큼 픽셀은 돼야 글자가 읽힘 (영수증 폭 ≈ 글자 27칸, 글자 높이 25px 이상)
+  // glare: 빛 반사 허용 비율, hold: 이만큼(ms) 계속 괜찮아야 찍음(흔들림 방지)
   const PRESETS = {
-    loose:  { loose: true, fill: 0.45, tilt: 20, keystone: 0.70, sharp: 0.55, motion: 0.035, hold: 400, margin: 0.010 },
-    normal: { fill: 0.55, tilt: 12, keystone: 0.80, sharp: 0.62, motion: 0.022, hold: 650, margin: 0.015 },
-    strict: { fill: 0.65, tilt: 7,  keystone: 0.88, sharp: 0.68, motion: 0.014, hold: 900, margin: 0.020 },
+    loose:  { loose: true, fill: 0.50, tilt: 15, keystone: 0.75, sharp: 0.60, motion: 0.025, hold: 600, margin: 0.010, minPx: 600, glare: 0.25 },
+    normal: { fill: 0.60, tilt: 10, keystone: 0.82, sharp: 0.66, motion: 0.016, hold: 900, margin: 0.015, minPx: 720, glare: 0.18 },
+    strict: { fill: 0.68, tilt: 6,  keystone: 0.88, sharp: 0.71, motion: 0.010, hold: 1200, margin: 0.020, minPx: 850, glare: 0.12 },
   };
-  const DEF = { preset: 'loose', auto: true, fallback: true, fallbackSec: 6 };
-  const prefs = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem('autocap') || '{}')) }; } catch (e) { return { ...DEF }; } };
-  const savePrefs = p => { try { localStorage.setItem('autocap', JSON.stringify(p)); } catch (e) {} };
+  // 시간이 지나도 저절로 찍지 않는다. hintSec 지나면 '수동 찍기' 버튼을 깜빡여 알려 줌
+  const DEF = { preset: 'normal', auto: true, hintSec: 7 };
+  const KEY = 'autocap2';   // 기준을 깐깐하게 바꾸면서 새 이름 (예전 '느슨' 설정은 버림)
+  const prefs = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem(KEY) || '{}')) }; } catch (e) { return { ...DEF }; } };
+  const savePrefs = p => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} };
 
   // ===== 그림 분석 (순수 계산) =====
   function grayOf(src, sx, sy, sw, sh, maxSide, minCh) {
@@ -170,13 +174,15 @@ const AutoCap = (() => {
   // ===== 카메라 화면 =====
   const TX = {
     ko: { none: '영수증을 화면 안에 놓아 주세요', cut: '네 모서리가 다 보이게 조금 멀리서', small: '조금 더 가까이', dark: '너무 어두워요 — 밝은 곳에서', glare: '빛 반사가 있어요 — 각도를 조금 바꿔 주세요',
-      tilt: '폰을 영수증과 나란히 들어 주세요', move: '잠깐 멈춰 주세요', blur: '초점 맞추는 중…', hold: '그대로 계세요…', long: '긴 영수증이면 조금 멀리서 전체가 들어오게 — 안 되면 찍기 버튼을 눌러 주세요',
-      shot: '찍었어요', shutter: '찍기', close: '닫기', basic: '폰 기본 카메라', settings: '자동 촬영 기준', loose: '느슨하게', normal: '보통', strict: '꼼꼼하게',
-      auto: '맞으면 자동으로 찍기', fallback: s => `${s}초 안에 안 맞으면 그냥 찍기`, noCam: '카메라를 열 수 없어요. 아래 "폰 기본 카메라"로 찍어 주세요.', fallbackShot: '시간이 지나 그냥 찍었어요' },
+      tilt: '폰을 영수증과 나란히 들어 주세요', move: '잠깐 멈춰 주세요', blur: '초점 맞추는 중…', hold: '그대로 계세요…', long: '긴 영수증이면 조금 멀리서 전체가 들어오게 — 안 되면 수동 찍기를 눌러 주세요',
+      res: '글자가 작아요 — 조금 더 가까이', hint: '잘 안 되면 아래 수동 찍기를 눌러 주세요',
+      shot: '찍었어요', shutter: '수동 찍기', close: '닫기', basic: '폰 기본 카메라', settings: '자동 촬영 기준', loose: '느슨하게', normal: '보통', strict: '꼼꼼하게',
+      auto: '글자가 읽힐 만큼 맞으면 자동으로 찍기', noCam: '카메라를 열 수 없어요. 아래 "폰 기본 카메라"로 찍어 주세요.' },
     en: { none: 'Place the receipt in the frame', cut: 'Move back so all four corners show', small: 'Move a little closer', dark: 'Too dark — find more light', glare: 'Glare — tilt the phone slightly',
-      tilt: 'Hold the phone parallel to the receipt', move: 'Hold still', blur: 'Focusing…', hold: 'Hold it there…', long: 'Long receipt: step back to fit it all, or tap Shoot',
-      shot: 'Captured', shutter: 'Shoot', close: 'Close', basic: 'Phone camera', settings: 'Auto-capture strictness', loose: 'Relaxed', normal: 'Normal', strict: 'Strict',
-      auto: 'Shoot automatically when ready', fallback: s => `Shoot anyway after ${s}s`, noCam: 'Cannot open the camera. Use "Phone camera" below.', fallbackShot: 'Time is up, captured anyway' },
+      tilt: 'Hold the phone parallel to the receipt', move: 'Hold still', blur: 'Focusing…', hold: 'Hold it there…', long: 'Long receipt: step back to fit it all, or tap Manual',
+      res: 'Text too small — move closer', hint: 'Having trouble? Tap Manual below',
+      shot: 'Captured', shutter: 'Manual', close: 'Close', basic: 'Phone camera', settings: 'Auto-capture strictness', loose: 'Relaxed', normal: 'Normal', strict: 'Strict',
+      auto: 'Shoot automatically when text is readable', noCam: 'Cannot open the camera. Use "Phone camera" below.' },
   };
   const tx = (k, ...a) => { const L = (typeof I18N !== 'undefined' && I18N.lang === 'ko') ? 'ko' : (typeof I18N !== 'undefined' ? 'en' : 'ko'); const v = TX[L][k] ?? TX.ko[k]; return typeof v === 'function' ? v(...a) : v; };
 
@@ -191,14 +197,18 @@ const AutoCap = (() => {
     if (!corners && (!P.loose || textCut || p.frac > 0.95)) return [false, long ? 'long' : 'cut', long];
     const fill = Math.max(p.box[2] - p.box[0], p.box[3] - p.box[1]);
     if (fill < P.fill) return [false, 'small', long];
-    if (p.bright < 80) return [false, 'dark', long];
-    if (p.glare > 0.35) return [false, 'glare', long];
+    // 실제 사진 해상도에서 영수증 폭(짧은 변)이 충분한지: 글자가 너무 작으면 못 읽음
+    const pw = (p.box[2] - p.box[0]) * (a.W || 0), ph = (p.box[3] - p.box[1]) * (a.H || 0);
+    // 카메라 화질이 낮은 폰은 기준을 화면 짧은 변의 75%까지 낮춤 (아예 못 찍는 일 없게)
+    if (a.W && Math.min(pw, ph) < Math.min(P.minPx, 0.75 * Math.min(a.W, a.H))) return [false, 'res', long];
+    if (p.bright < 90) return [false, 'dark', long];
+    if (p.glare > (P.glare ?? 0.35)) return [false, 'glare', long];
     if (corners && (p.tilt > P.tilt || p.keystone < P.keystone)) return [false, 'tilt', long];
     if (prev && prev.paper) {
       const mv = p.quad.reduce((s, q, i) => s + Math.hypot(q[0] - prev.paper.quad[i][0], q[1] - prev.paper.quad[i][1]), 0) / 4;
       if (mv > P.motion) return [false, 'move', long];
     }
-    if (a.sharp < P.sharp) return [false, 'blur', long];
+    if (a.sharp < P.sharp || a.edge < 12) return [false, 'blur', long];
     return [true, 'hold', long];
   }
   let ui = null;
@@ -212,7 +222,10 @@ const AutoCap = (() => {
 #ac .bot button,#ac .bot label{min-height:44px;background:#ffffff1f;color:#fff;border:1px solid #ffffff44;border-radius:12px;padding:0 12px;font-size:14px;display:flex;align-items:center;cursor:pointer}
 #ac .bot label input{display:none}
 #ac .sh{width:74px;height:74px;min-height:74px!important;border-radius:50%!important;background:#fff!important;border:5px solid #00463c!important;padding:0!important;justify-content:center;color:#00463c!important;font-weight:800}
+#ac .sh{font-size:13px;line-height:1.15;text-align:center}
 #ac .sh.ok{border-color:#7fdc9f!important}
+#ac .sh.nudge{animation:acPulse 1.1s ease-in-out infinite;border-color:#ffcf5a!important}
+@keyframes acPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ffcf5a99}50%{transform:scale(1.08);box-shadow:0 0 0 12px #ffcf5a00}}
 #ac .set{position:absolute;left:12px;right:12px;bottom:12px;background:#111e;border-radius:14px;padding:12px;font-size:14px}
 #ac .set .seg{display:flex;gap:6px;margin:8px 0}#ac .set .seg button{flex:1;min-height:38px;background:#ffffff14;color:#fff;border:1px solid #ffffff44;border-radius:10px}
 #ac .set .seg button.on{background:#00463c;border-color:#7fdc9f;font-weight:700}#ac .set label{display:flex;gap:8px;align-items:center;margin-top:6px}
@@ -222,8 +235,7 @@ const AutoCap = (() => {
   function drawSettings(box) {
     const p = prefs();
     box.innerHTML = `<b>${tx('settings')}</b><div class="seg">${['loose', 'normal', 'strict'].map(k => `<button type="button" data-p="${k}" class="${p.preset === k ? 'on' : ''}">${tx(k)}</button>`).join('')}</div>
-      <label><input type="checkbox" id="acAuto" ${p.auto ? 'checked' : ''}> ${tx('auto')}</label>
-      <label><input type="checkbox" id="acFb" ${p.fallback ? 'checked' : ''}> ${tx('fallback', p.fallbackSec)}</label>`;
+      <label><input type="checkbox" id="acAuto" ${p.auto ? 'checked' : ''}> ${tx('auto')}</label>`;
   }
 
   // 카메라 열기. onShot(file, info) 로 찍은 사진을 넘김. 카메라를 못 열면 false
@@ -232,7 +244,7 @@ const AutoCap = (() => {
     css(); close();
     const root = document.createElement('div'); root.id = 'ac';
     root.innerHTML = `<div class="vw"><video playsinline muted autoplay></video><canvas class="ov"></canvas><div class="msg">${tx('none')}</div><div class="set" hidden></div><div class="flash"></div></div>
-      <div class="bot"><button type="button" class="x">${tx('close')}</button><button type="button" class="sh" aria-label="${tx('shutter')}">${tx('shutter')}</button>
+      <div class="bot"><button type="button" class="x">${tx('close')}</button><button type="button" class="sh" aria-label="${tx('shutter')}">${tx('shutter').replace(' ', '<br>')}</button>
       <span style="display:flex;gap:6px"><button type="button" class="gear" aria-label="${tx('settings')}">⚙︎</button><label class="basic">${tx('basic')}</label></span></div>`;
     document.body.appendChild(root);
     const $q = s => root.querySelector(s), video = $q('video'), ov = $q('canvas.ov'), msg = $q('.msg'), setBox = $q('.set'), sh = $q('.sh');
@@ -241,7 +253,7 @@ const AutoCap = (() => {
     $q('.x').addEventListener('click', close);
     $q('.gear').addEventListener('click', () => { setBox.hidden = !setBox.hidden; if (!setBox.hidden) drawSettings(setBox); });
     setBox.addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) { savePrefs({ ...prefs(), preset: b.dataset.p }); drawSettings(setBox); } });
-    setBox.addEventListener('change', e => { const p = prefs(); if (e.target.id === 'acAuto') p.auto = e.target.checked; if (e.target.id === 'acFb') p.fallback = e.target.checked; savePrefs(p); state.t0 = performance.now(); });
+    setBox.addEventListener('change', e => { const p = prefs(); if (e.target.id === 'acAuto') p.auto = e.target.checked; savePrefs(p); state.t0 = performance.now(); });
     const state = { prev: null, okSince: 0, t0: performance.now(), busy: false, last: 0, timer: 0 };
     ui = { root, stream: null, state };
     let stream;
@@ -309,10 +321,10 @@ const AutoCap = (() => {
       sh.classList.toggle('ok', ok);
       if (ok) { if (!state.okSince) state.okSince = now; } else state.okSince = 0;
       const waited = (now - state.t0) / 1000;
-      msg.textContent = tx(code) + (long && code !== 'long' ? ' · ' + tx('long') : '');
+      const nudge = !ok && waited >= pf.hintSec;   // 오래 안 맞으면 수동 찍기 버튼을 알려 줌 (저절로 찍지는 않음)
+      sh.classList.toggle('nudge', nudge);
+      msg.textContent = tx(code) + (long && code !== 'long' ? ' · ' + tx('long') : '') + (nudge && code !== 'long' ? ' · ' + tx('hint') : '');
       if (pf.auto && ok && now - state.okSince >= P.hold) return shoot('auto');
-      // 시간이 지나면: 초점·밝기만 괜찮으면 그냥 찍기 (모서리·기울기는 안 따짐)
-      if (pf.auto && pf.fallback && waited >= pf.fallbackSec && a.sharp >= P.sharp - 0.05 && (!a.paper || a.paper.bright >= 70)) { msg.textContent = tx('fallbackShot'); return shoot('timeout'); }
     }
     state.timer = setTimeout(loop, 300);
     return true;
