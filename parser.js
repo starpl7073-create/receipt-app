@@ -517,7 +517,7 @@ const RP = (() => {
     return name.slice(0, at) + best[1] + name.slice(at + best[0].length);
   }
   function fixStore(r, lines) {
-    if (!r.store || r.dict_hit || /사전|사람확인/.test(r.store_src || '')) return r;
+    if (!r.store || r.dict_hit || /사전|사람확인|주소DB/.test(r.store_src || '')) return r;
     const text = lines.join('\n');
     const n = fixBranch(fixName(r.store, placesOf(text)), text);
     if (n !== r.store) { r.store_read = r.store; r.store = n; r.store_src = '글자보정'; }
@@ -732,6 +732,6 @@ const RP = (() => {
     return r;
   }
 
-  return { decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;

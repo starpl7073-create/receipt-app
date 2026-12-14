@@ -408,6 +408,8 @@ async function processFile(file, cap) {
     // 합계 종합 판단: 이름표 합계·공급가+부가세·품목 합·반복 금액을 맞춰 보고, 계산으로 확인된 쪽만 고름
     try { RP.decideTotal(r, texts, f); } catch (e) { console.warn('합계 종합', e); }
     try { RP.decideStore(r, texts); } catch (e) { console.warn('상호 종합', e); }
+    // 주소로 찾은 가게 이름이 영수증 글줄에 찍혀 있으면 그 가게 하나로 정함 (전국 상가정보, 그 시군구 파일만 처음 한 번 받음, PC store_db.py 와 같은 계산)
+    try { if (window.AddrDB) { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }
     try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
@@ -446,7 +448,7 @@ async function processFile(file, cap) {
 }
 function storeConfirmed(r, dict) {
   const src = r.store_src || '', s = (r.store || '').replace(/\s/g, '');
-  if (r.dict_hit || src === '표기' || src === '체인사전' || src === '사업자번호사전' || src === '사람확인' || src.includes('사전보정')) return true;
+  if (r.dict_hit || src === '표기' || src === '체인사전' || src === '사업자번호사전' || src === '사람확인' || src.includes('사전보정') || src.includes('주소DB일치')) return true;
   const known = Object.values(dict.stores || {}).concat(Object.values(dict.corrections || {}), Object.keys(dict.known || {}));
   return known.some(k => String(k).replace(/\s/g, '') === s);
 }
