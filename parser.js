@@ -598,6 +598,10 @@ const RP = (() => {
     for (const [b, re] of MENU_BRAND) if (re.test(all)) return b;
     return '';
   }
+  const DOMAINS = { megamart: '메가마트', emart: '이마트', emart24: '이마트24', homeplus: '홈플러스', lottemart: '롯데마트', costco: '코스트코', starbucks: '스타벅스', istarbucks: '스타벅스',
+    oliveyoung: '올리브영', daiso: '다이소', daisomall: '다이소', ediya: '이디야커피', gs25: 'GS25', cu: 'CU', lottesuper: '롯데슈퍼', gsretail: 'GS더프레시', nobrand: '노브랜드', traders: '트레이더스',
+    hanaromart: '하나로마트', nhhanaro: '하나로마트', lotteshopping: '롯데백화점', ehyundai: '현대백화점', shinsegae: '신세계백화점', paris: '파리바게뜨', paris_baguette: '파리바게뜨', twosome: '투썸플레이스',
+    megacoffee: '메가MGC커피', mega_mgc: '메가MGC커피', paikdabang: '빽다방', mcdonalds: '맥도날드', burgerking: '버거킹', lotteria: '롯데리아', momstouch: '맘스터치', kyochon: '교촌치킨', bbq: 'BBQ', bhc: 'bhc', ikea: '이케아', abcmart: 'ABC마트' };
   function decideStore(r, texts) {
     if (/사전|사람확인/.test(r.store_src || '') || r.dict_hit) return r;
     const lines = texts.map(t => t.replace(/^\s*\[\s*영\s*수\s*증\s*\]+\s*/, '').trim()).filter(Boolean);
@@ -637,14 +641,19 @@ const RP = (() => {
       if (p && !BAD_STORE.test(p) && !ADDR_LINE.test(p) && storeScore(p, 1)[0] >= 3) add(cleanStore(p), 5, '사업자줄');
     }
     { const l0 = lines[0] || ''; if (!BAD_STORE.test(l0) && !ADDR_LINE.test(l0) && !/외\s*\d+\s*명/.test(l0)) { const [sc, sv] = storeScore(l0, 1); if (sc >= 3) add(sv, 4, '첫줄'); } }   // 맨 윗줄 = 상호 자리
+    for (const l of texts) {   // 영수증에 찍힌 누리집 주소 → 상호 (www.megamart.com → 메가마트)
+      const m = l.toLowerCase().replace(/\s/g, '').match(/(?:www\.|https?:\/\/)?([a-z0-9-]{2,20})\.(?:co\.kr|com|kr|net)\b/);
+      if (m && DOMAINS[m[1]]) { add(DOMAINS[m[1]], 6, '누리집'); break; }
+    }
     const mb = menuBrand(texts);
     if (mb) {
-      const br = head.map(l => (strip(l).match(/([가-힣]{2,8}점)(?=\d|$)/) || [])[1]).find(Boolean);
+      const br = head.map(l => (strip(l).match(/([가-힣]{2,8}점)(?=\d|$|[A-Za-z(:])/) || [])[1]).find(Boolean);
       add(br ? mb + ' ' + alignToAddress(br, lines) : mb, 5, '메뉴');
     }
     const kn = s => s.replace(/\s/g, '').toLowerCase();
     for (const c of C) {
       if (BAD_STORE.test(c.s)) c.sc -= 6;
+      if (/www|\.com|https?:/i.test(c.s)) c.sc -= 6;   // 누리집 주소가 섞인 줄은 상호가 아님
       if (r.items.some(it => it.name && kn(it.name).length >= 2 && !head.some(l => kn(l).includes(kn(it.name))) && (kn(c.s).includes(kn(it.name)) || kn(it.name).includes(kn(c.s))))) c.sc -= 4;   // 품목 이름
       if (mb && kn(c.s).includes(kn(mb))) c.sc += 3;
       if (KCH && chainIn(c.s)) c.sc += 1;
@@ -681,7 +690,7 @@ const RP = (() => {
   // 심판: 공급가+부가세=합계(부가세≈합계/11), 품목 합=합계, 같은 금액이 여러 줄에. 받은 돈·거스름돈·포인트·번호 줄은 후보에서 뺌
   const T_BAD = /포인트|잔여|적립|받은|거스름|잔돈|현금영수증|승인\s*번호|승인no|일련|가맹점?\s*(번호|no)|전화|tel|사업자|카드\s*번호|단가|수량|면세|봉사료|할인|에누리|쿠폰/i;
   function moneysOf(l) {   // '9.000원'·'38. 400' 처럼 점·띄어쓰기로 나뉜 천 단위도 금액으로
-    const t = fixNumbers(l).replace(/(\d{1,3})\s?[.]\s?(\d{3})(?=\s*원|\s*$|\s*[)\]])/g, '$1,$2');
+    const t = fixNumbers(l).replace(/(\d{1,3})\s?[.:]\s?(\d{3})(?=\s*원|\s*$|\s*[)\]])/g, '$1,$2');   // 34:000 (쉼표를 쌍점으로 읽음, 시각은 쌍점 뒤 두 자리라 해당 없음)
     return numbers(t).filter(n => priceTok(n) && n.value > 0 && (n.comma || n.len >= 3));
   }
   function decideTotal(r, texts, lm) {
@@ -692,8 +701,8 @@ const RP = (() => {
       const kl = k(l), ms = moneysOf(l); if (!ms.length) return;
       for (const m of ms) seen.set(m.value, (seen.get(m.value) || 0) + 1);
       const v = ms[ms.length - 1].value;
-      if (/부가세|부가가치세|vat|세액/.test(kl)) { vat.push(v); return; }
-      if (/공급가|과세물품|물품가액|과세금액|^금액|^금[액엑]:|^금액:/.test(kl) && !/합계|결제|총/.test(kl)) sup.push(v);
+      if (/부가세|부가가치.?세|vat|세액/.test(kl)) { vat.push(v); return; }
+      if (/공급가|과세물품|물품\s*[가간]액|과세금액|^금액|^금[액엑]:|^금액:/.test(kl) && !/합계|결제|총/.test(kl)) sup.push(v);
       if (T_BAD.test(kl) && !/결제금액|합계/.test(kl.replace(T_BAD, ''))) return;
       const key = TOTAL_KEYS.find(([w]) => kl.includes(w));
       if (key && !NOT_TOTAL.test(kl)) add(v, key[1] / 2, '이름표:' + key[0]);
@@ -706,6 +715,8 @@ const RP = (() => {
       if (free.length) for (const f of free) add(v + f, 6, '공급가+부가세+면세');   // 과세·면세가 섞인 영수증
       else add(v, 6, '공급가+부가세');
     }
+    if (!vat.length || ![...C.values()].some(c => c.why.some(w => /공급가/.test(w))))   // 부가세 줄이 깨졌으면: 공급가 × 1.1 과 맞는 금액 (30,910 → 34,000)
+      for (const sv of sup) for (const [m] of seen) { const t = m - sv; if (m > sv && Math.abs(t - m / 11) <= Math.max(2, m * 0.002)) add(m, 5, '공급가×1.1'); }
     const net = r.items.reduce((a, it) => a + (+it.amount || 0), 0) - (+r.discount || 0);
     if (r.items.length >= 2 && net > 0 && C.has(net)) { C.get(net).sc += 4; C.get(net).why.push('품목합'); }   // 품목 합은 확인용 (혼자서는 후보가 아님)
     for (const c of C.values()) { const n = seen.get(c.v) || 0; if (n >= 2) { c.sc += Math.min(3, 1.5 * (n - 1)); c.why.push('여러번' + n); } }
