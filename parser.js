@@ -676,6 +676,51 @@ const RP = (() => {
     return branch;
   }
 
-  return { decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  // ---------- 합계 종합 판단 (무료): 여러 방법이 낸 합계 후보를 계산으로 확인해서 고름
+  // 후보: 합계 이름표 줄의 금액, 공급가+부가세, 품목 합-할인, 여러 번 찍힌 금액, 문맥 모델 답
+  // 심판: 공급가+부가세=합계(부가세≈합계/11), 품목 합=합계, 같은 금액이 여러 줄에. 받은 돈·거스름돈·포인트·번호 줄은 후보에서 뺌
+  const T_BAD = /포인트|잔여|적립|받은|거스름|잔돈|현금영수증|승인\s*번호|승인no|일련|가맹점?\s*(번호|no)|전화|tel|사업자|카드\s*번호|단가|수량|면세|봉사료|할인|에누리|쿠폰/i;
+  function moneysOf(l) {   // '9.000원'·'38. 400' 처럼 점·띄어쓰기로 나뉜 천 단위도 금액으로
+    const t = fixNumbers(l).replace(/(\d{1,3})\s?[.]\s?(\d{3})(?=\s*원|\s*$|\s*[)\]])/g, '$1,$2');
+    return numbers(t).filter(n => priceTok(n) && n.value > 0 && (n.comma || n.len >= 3));
+  }
+  function decideTotal(r, texts, lm) {
+    const lines = texts, k = l => strip(l).toLowerCase(), C = new Map();
+    const add = (v, sc, why) => { if (!(v > 0)) return; const c = C.get(v) || { v, sc: 0, why: [] }; c.sc += sc; c.why.push(why); C.set(v, c); };
+    const seen = new Map(), sup = [], vat = [];
+    lines.forEach(l => {
+      const kl = k(l), ms = moneysOf(l); if (!ms.length) return;
+      for (const m of ms) seen.set(m.value, (seen.get(m.value) || 0) + 1);
+      const v = ms[ms.length - 1].value;
+      if (/부가세|부가가치세|vat|세액/.test(kl)) { vat.push(v); return; }
+      if (/공급가|과세물품|물품가액|과세금액|^금액|^금[액엑]:|^금액:/.test(kl) && !/합계|결제|총/.test(kl)) sup.push(v);
+      if (T_BAD.test(kl) && !/결제금액|합계/.test(kl.replace(T_BAD, ''))) return;
+      const key = TOTAL_KEYS.find(([w]) => kl.includes(w));
+      if (key && !NOT_TOTAL.test(kl)) add(v, key[1] / 2, '이름표:' + key[0]);
+    });
+    // 이름표 없이 '금 액: 31,819원 부가세: 3,181원' 처럼 한 줄에 둘이 찍힌 카드 전표
+    lines.forEach(l => { const m = fixNumbers(l).match(/금\s*[액엑]\s*[:：]?\s*([\d,.]+)\s*원?.*부\s*가\s*세\s*[:：]?\s*([\d,.]+)/); if (m) { const a = +m[1].replace(/\D/g, ''), b = +m[2].replace(/\D/g, ''); if (a && b) { sup.push(a); vat.push(b); } } });
+    const free = lines.filter(l => /면세\s*(금액|물품|합계|가액)/.test(k(l))).map(l => { const ms = moneysOf(l); return ms.length ? ms[ms.length - 1].value : 0; }).filter(v => v > 0);
+    for (const s of sup) for (const t of vat) {
+      const v = s + t; if (!(t > 0 && Math.abs(t - v / 11) <= Math.max(2, v * 0.002))) continue;
+      if (free.length) for (const f of free) add(v + f, 6, '공급가+부가세+면세');   // 과세·면세가 섞인 영수증
+      else add(v, 6, '공급가+부가세');
+    }
+    const net = r.items.reduce((a, it) => a + (+it.amount || 0), 0) - (+r.discount || 0);
+    if (r.items.length >= 2 && net > 0 && C.has(net)) { C.get(net).sc += 4; C.get(net).why.push('품목합'); }   // 품목 합은 확인용 (혼자서는 후보가 아님)
+    for (const c of C.values()) { const n = seen.get(c.v) || 0; if (n >= 2) { c.sc += Math.min(3, 1.5 * (n - 1)); c.why.push('여러번' + n); } }
+    if (lm && lm.total > 0 && C.has(lm.total)) { C.get(lm.total).sc += 1; C.get(lm.total).why.push('문맥'); }
+    if (r.total > 0 && C.has(r.total)) { C.get(r.total).sc += 2; C.get(r.total).why.push('규칙'); }
+    const best = [...C.values()].sort((a, b) => b.sc - a.sc)[0];
+    const cur = r.total > 0 ? (C.get(r.total) || { sc: 0 }).sc : -1;
+    const curWhy = r.total > 0 && C.has(r.total) ? C.get(r.total).why : [];
+    const checked = best && best.why.some(w => /공급가|품목합/.test(w)) && !curWhy.some(w => /공급가|품목합/.test(w));   // 새 답은 계산으로 확인되고, 지금 답은 확인이 안 될 때만 바꿈
+    if (best && best.v !== r.total && checked && best.sc >= cur + 2) {
+      r.total_rule = r.total; r.total = best.v; r.total_src = '종합:' + best.why.join('+'); r.totalSure = best.why.some(w => /공급가|품목합/.test(w));
+    }
+    return r;
+  }
+
+  return { decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
