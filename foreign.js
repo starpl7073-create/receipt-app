@@ -8,7 +8,7 @@ const CUR_MARKS = [
   ['CHF', /\bchf\b|\bsfr\b|\bche-?\s?\d{3}[.\s]\d{3}[.\s]\d{3}/i],   // 스위스(CHF·스위스 사업자번호 CHE-123.456.789): 유로(€) 환산 금액이 같이 찍혀도 프랑이 기본 (2026-12-08)
   ['TRY', /\btoplam\b|\bkdv\b|\bistanbul\b/i],
   ['PHP', /\bphp\b|₱|\bpeso/i], ['USD', /\busd\b|us\$/i], ['JPY', /\bjpy\b|円|¥|￥|合計|税込/i], ['EUR', /\beur\b|€/i],
-  ['GBP', /\bgbp\b|£/i], ['THB', /\bthb\b|฿|\bbaht\b/i], ['VND', /\bvnd\b|₫|\bvnđ\b|\bđ\b/i], ['CNY', /\bcny\b|\brmb\b|元|合计/i],
+  ['GBP', /\bgbp\b|£/i], ['THB', /\bthb\b|฿|\bbaht\b/i], ['VND', /\bvnd\b|₫|\bvnđ\b|\bđ\b|\bund(?=\s*\d{1,3}[,.]\d{3})/i], ['CNY', /\bcny\b|\brmb\b|元|合计/i],
   ['TWD', /\btwd\b|\bnt\$/i], ['HKD', /\bhkd\b|hk\$/i], ['SGD', /\bsgd\b|s\$/i], ['AUD', /\baud\b|a\$/i], ['MYR', /\bmyr\b|\brm\s?\d/i],
   ['IDR', /\bidr\b|\brp\.?\s?\d/i], ['MXN', /\bmxn\b|m\.?n\.?\b|méxico|mexico|\bcdmx\b|\brfc\b/i],
   ['CAD', /\bcad\b|c\$|canada|whistler|vancouver|toronto|montreal|calgary|banff|\bb\.?c\.?\s*$|\bbc\s+v\d/im],   // $ 보다 먼저
@@ -19,8 +19,9 @@ const COUNTRY_HINT = [['PHP', /\btin\b|cebu|manila|makati|quezon|philippines|\bb
 const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*total|total\s*due|total\s*sales|total\s*a\s*pagar|importe\s*total|zu\s*zahlen|gesamtbetrag|endbetrag|montant\s*total|net\s*[àa]\s*payer|totale\s*complessivo/i, 10], [/\bi?mporto\b/i, 8],
   [/(?<!zwischen)summe\b|\bgesamt\b|\btotale\b/i, 8],   // 독일어 Summe/Gesamt (Zwischensumme=소계 제외), 이탈리아어 Totale
   [/\btotal\b(?!\s*(items?|qty|quantity|savings?|discount|art[ií]culos))/i, 7], [/合\s*計|合计|お会計|total\s*php|tổng\s*cộng|\btoplam\b/i, 9],
+  [/通行料金|駐車料金|運賃|付款|实收|应收|合计金额/, 8],
   [/金\s*[額额]|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
-  [/zwischensumme|\bsub\s*-?\s*total\b|小\s*計/i, 3]];   // 합계 낱말이 안 읽혔을 때만 (세금 포함 나라는 소계 = 합계인 경우가 많음)
+  [/zwischensumme|\bsub\s*-?\s*total\b|小\s*[計计]/i, 3]];   // 합계 낱말이 안 읽혔을 때만 (세금 포함 나라는 소계 = 합계인 경우가 많음)
 // 합계 낱말이 있어도 합계가 아닌 줄: 받은 돈·거스름·세금 합계 (お預り合計 ¥5,000 을 합계로 잡던 문제)
 const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|\b[o0]\.\s*mwst|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
 const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리줄 (GR MWST TOTAL MWST) — 금액이 같은 줄에 없으면 건너뜀
@@ -28,7 +29,7 @@ const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리�
 const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐−]/g, '-').replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
-  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計')
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/鱼(?=萬)/g, '魚')
   .replace(/^(\s*)(?:[盖蓋]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
@@ -43,6 +44,7 @@ const NODEC = ['JPY', 'VND', 'IDR', 'KRW', 'TWD', 'CLP'];
 
 function currencyOf(text) {   // 가나가 있는 영수증은 일본 (합계 '合计'·$ 를 잘못 읽어 중국·미국으로 잡던 문제)
   const kana = count(text, /[ぁ-んァ-ヶ]/g) >= 3;
+  if (!kana && count(text, /[结账找银计资产费览饺东园务单钱现优惠价]/g) >= 3) return 'CNY';   // 간체자 (중국 영수증의 ¥ 를 엔으로 잡던 문제)
   for (const [c, re] of CUR_MARKS) if (re.test(text)) return kana && (c === 'CNY' || c === 'USD') ? 'JPY' : c;
   if (kana) return 'JPY';
   for (const [c, re] of COUNTRY_HINT) if (re.test(text)) return c;
@@ -65,7 +67,7 @@ const NOT_DATE_LINE = /[区町市村丁番台]|tel|電話|no[.:#]|#|receipt|deta
 const YMD_FIRST = ['JPY', 'CNY', 'TWD', 'KRW'];   // 17/11/22 = 2017년 11월 22일
 function date(lines, cur) {
   const labeled = lines.filter(l => DATE_LABEL.test(l)), rest = lines.filter(l => !DATE_LABEL.test(l) && !NOT_DATE_LINE.test(l));
-  for (const [mode, ls] of [[1, lines], [2, lines], [3, labeled], [3, rest], [4, lines]]) {
+  for (const [mode, ls] of [[1, lines], [2, lines], [3, labeled], [3, rest], [4, lines], [5, cur === 'JPY' ? lines : []]]) {
     const r = date1(ls, cur, mode);
     if (r) return r;
   }
@@ -83,16 +85,20 @@ function date1(lines, cur, mode) {
         : /(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{2})(?=\d{1,2}:\d{2})/.exec(l) || /(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2})(?!\d)/.exec(l);
       if (!m) continue;
       let a = +m[1], b = +m[2]; y = +m[3]; end = m.index + m[0].length;
-      if (mode === 3 && YMD_FIRST.includes(cur) && b <= 12 && y <= 31) { const yy = a; mo = b; d = y; y = yy; }
+      if (mode === 3 && YMD_FIRST.includes(cur) && b <= 12 && y <= 31) { const yy = a; mo = b; d = y; y = cur === 'JPY' && yy <= 12 ? 2018 + yy : yy; }   // 일본 '6.12.25' = 令和6年
       // 미국·필리핀은 월/일, 그 밖(유럽·중남미·동남아)은 대부분 일/월. 13 이상이면 확정
       else if (a > 12) { d = a; mo = b; } else if (b > 12) { mo = a; d = b; } else if (cur === 'USD' || cur === 'PHP') { mo = a; d = b; } else { d = a; mo = b; }
+    } else if (mode === 5) {   // 일본 두 자리 연도: '25年1月1日', 주차권 '6.12.25' (令和6年 = 2024)
+      m = /(?<!\d)(\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(l) || /^\s*(\d{1,2})\.(\d{1,2})\.(\d{1,2})\s*$/.exec(l);
+      if (!m) continue;
+      y = +m[1]; y = y <= 12 ? 2018 + y : 2000 + y; mo = +m[2]; d = +m[3]; end = m.index + m[0].length;
     } else {
       {
         const M = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)';
         let m2 = new RegExp('(\\d{1,2})\\s*(?:de\\s*)?' + M + '[a-z]*\\.?\\s*(?:de\\s*)?,?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
         if (m2) { d = +m2[1]; mo = monIdx(m2[2]); y = +m2[3]; }
         else {
-          m2 = new RegExp(M + '[a-z]*\\.?\\s*(\\d{1,2}),?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
+          m2 = new RegExp(M + '[a-z]*\\.?\\s*(\\d{1,2}),?\\s*(20\\d{2}|\\d{2})(?!\\d)', 'i').exec(l);
           if (!m2) continue;
           mo = monIdx(m2[1]); d = +m2[2]; y = +m2[3];
         }
@@ -127,12 +133,13 @@ const STORE_CONT = /^(?:AT|&|AND|OF|THE|CO\.?|INC\.?)?\s*[A-Z][A-Z&'. ]{1,24}$/;
 const STORE_STOP_EN = /kasse|welcome|thank|receipt|invoice|official|sales|customer|copy|tax|vat|tin|tel|phone|store\s*#|cashier|order|table|server|guest/i;
 // 이름이 로고로만 찍혀 글자로 안 나오는 체인: 영수증에 함께 찍히는 표어·본사 주소·가타카나 이름으로 알아봄 (일반 정보, 영수증에서 배운 것 아님)
 const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWSON'], [/ドン\s*[・.]?\s*キホーテ|驚安の殿堂|青葉台\s*2\s*-\s*19\s*-\s*10|目[黒黑]区青葉台|don\s*quijote/i, 'ドン・キホーテ'],
-  [/[くく<]\s*ら\s*寿\s*司|kura\s*sushi/i, 'くら寿司'], [/551\s*(?:蓬|ホウライ)/, '551蓬莱'], [/\bnagomi\b/i, 'TAX FREE SHOP 和 NAGOMI'],
+  [/[くく<]\s*ら\s*寿\s*司|kura\s*sushi/i, 'くら寿司'], [/^\s*ル[スツフリ]{1,3}[リソツ]{1,2}[ゾソー]?[ートンツー]{0,2}\s*$/m, 'ルスツリゾート'],
+  [/seic[o0e]\s*mart|セイコーマート/i, 'Seicomart'], [/アインズ\s*[&＆]\s*トルペ|\bainz\W?tulpe|ainzotulpe/i, 'アインズ&トルペ'], [/宇佐美|\busam[iu]\b/i, '宇佐美'], [/apollo\s*station/i, 'apollostation'], [/551\s*(?:蓬|ホウライ)/, '551蓬莱'], [/\bnagomi\b/i, 'TAX FREE SHOP 和 NAGOMI'],
   [/\bt?ommy\s*[-.]?\s*[I1]?\s*h[il1]lf[il1]ger/i, 'TOMMY HILFIGER'], [/スシロー|sushiro/i, 'スシロー'], [/吉野家|yoshinoya/i, '吉野家'], [/すき家/, 'すき家'], [/一蘭|ichiran/i, '一蘭'], [/コメダ珈琲/, 'コメダ珈琲店'],
-  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セブン\s*-?\s*イレブン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
+  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セブン\s*-?\s*イレ[ブフ]ン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
   [/ダ[イィ]コクドラッグ/, 'ダイコクドラッグ'], [/マツモトキヨシ|matsumoto\s*kiyoshi/i, 'マツモトキヨシ'], [/サンドラッグ/, 'サンドラッグ'], [/ココカラファイン/, 'ココカラファイン'],
   [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
-  [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],
+  [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス|星巴克/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],
   [/autogrill/i, 'Autogrill']];
 function chain(lines) {
   const head = lines.slice(0, 12).join('\n');
@@ -149,7 +156,7 @@ function brand(lines) {   // 머리 10줄에서 사전에 있는 브랜드 이�
   if (!BRANDS) return null;
   for (let li = 0; li < Math.min(10, lines.length); li++) {
     const l = lines[li];
-    if (BRAND_SKIP.test(l)) continue;
+    if (BRAND_SKIP.test(l) || NOT_STORE.test(l) || /\b(alley|lane|drive|way)\b/i.test(l)) continue;
     const w = l.split(/[^A-Za-z0-9'’&.\-À-ÿ]+/).filter(Boolean);
     for (let n = Math.min(4, w.length); n >= 1; n--) for (let i = 0; i + n <= w.length; i++) {
       const k = bnrm(w.slice(i, i + n).join('')); if (k.length >= 4 && BRANDS[k]) return [BRANDS[k], li];
@@ -184,22 +191,23 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   }
   return s;
 }
-const STORE_LABEL = /(?:加盟店名|merchant\s*name)\s*[:：]?\s*(.+)$/i;   // 카드 전표: '加盟店名 JINAIR SALES JAPAN'
-const NOT_STORE = /お買い?上げ|ありがと|[輸輪]出確認|返品|お取替|できません|。\s*$|please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
+const STORE_LABEL = /(?:加盟店名|merchant\s*name|t[eê]n\s*[dđ][oô]n\s*v[iị])\s*[:：]?\s*(.+)$/i;   // 카드 전표: '加盟店名 JINAIR SALES JAPAN'
+const NOT_STORE = /様\s*$|payment\s*has|received|^\s*amount\b|american\s*e?x?press|unionpa|mastercard|diners\s*club|\bjcb\b|^\s*merchant\s*$|定休日|営業時間|https?:|検索|車両番号|^\s*領\s*収|^\s*paid\s*$|\bgmo\b|financial\s*ga|^\s*welcome\b|结账单|guest\s*copy|merchant\s*no|お買い?上げ|ありがと|[輸輪]出確認|返品|お取替|できません|。\s*$|please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
 function store1(lines) {
   for (const l of lines) { const m = STORE_LABEL.exec(l); if (m && count(m[1], LETTER) >= 3) return m[1].trim().replace(/\s{2,}/g, ' '); }
-  for (const l of lines.slice(0, 6)) {
+  for (let l of lines.slice(0, 6)) {
     if (NOT_STORE.test(l)) continue;
+    l = l.replace(/\s*(?:tel\s*[:.]?\s*)?\d{2,4}[-‐]\d{2,4}[-‐]\d{3,4}\s*$/i, '');   // 상호 뒤에 붙은 전화번호 (…のお店フラム023-665-0066)
     if (/\b(min|sn|tr#|tin|invoice|cashier|or no|pos|rfc)\b|^\W*[A-Z]{1,4}\s*[#:]/i.test(l) || count(l, /\d/g) > count(l, /[A-Za-z]/g)) continue;
     let s = l.replace(/operated\s*by:?.*?\b(inc|corp|corporation|ltd|co|llc)\b\.?,?/i, ' ').replace(/^[\s*\-=#,]+|[\s*\-=#,]+$/g, '');
-    if (/operated by|branch|avenue|street|st\.|road|rd\.|blvd|\bcity\b|\btel\b|phone|\btin\b|\bvat\b|\breg\b|\d{3}-\d{3}|calle|col\.|c\.p\.|sucursal|北海道|東京都|大阪府|[都道府県市町村区]\S*\d|番地|丁目|〒|登録番号|納品書|領収|credit card|sales slip/i.test(s)) continue;
+    if (/operated by|branch|avenue|street|st\.|road|rd\.|blvd|\bcity\b|\btel\b|phone|\btin\b|\bvat\b|\breg\b|\d{3}-\d{3}|calle|col\.|c\.p\.|sucursal|北海道(?!\s*[一-龥]{1,4}\s*$)|東京都|大阪府|[都道府県市町村区]\S*\d|番地|丁目|〒|登録番号|納品書|領収|credit card|sales slip/i.test(s)) continue;
     if (count(s, LETTER) >= 3) return s.replace(/\s{2,}/g, ' ');
   }
   return storeFromWeb(lines);
 }
 // 소수점 없는 통화(엔 등)는 '17.280' 의 점이 천 단위 → 17,280 (점을 소수점으로 읽어 17.28 이 되던 문제)
 const clean = (l, nodec) => (nodec ? l.replace(/(\d)\.(\d{3})(?!\d)/g, '$1,$2') : l)
-  .replace(/(\d),(\d{2})(?![\d,])/g, '$1.$2').replace(/(\d),\s+(\d{3})(?!\d)/g, '$1,$2');
+  .replace(/(\d),(\d{2})(?![\d,])/g, '$1.$2').replace(/(\d),\s+(\d{3})(?!\d)/g, '$1,$2').replace(/(\d)\s*\.?-\s*$/, '$1');   // ￥2,350- / ¥66,500.-
 
 function parse(rawLines) {
   const fixed = rawLines.map(fixOcr), cur = currencyOf(fixed.join('\n')) || 'USD';
