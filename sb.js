@@ -69,15 +69,20 @@ async function join(name, train) {
 }
 const int = v => (v == null || v === '' || isNaN(+v)) ? null : Math.round(+v);
 const day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
+// 사진만 먼저 올리기. 사진은 학습 제공에 동의한 사람만 (운영자 PC로 옮겨진 뒤 서버에서 지움). 올린 경로를 돌려줌 (안 올리면 null)
+async function uploadPhoto(id, blob) {
+  const m = await me();
+  if (PHOTO !== 'temp' || !blob || !m.consent_train) return null;
+  const photo = `${m.household_id}/${id}.jpg`;
+  await api(`/storage/v1/object/rc-photos/${photo}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob });
+  return photo;
+}
 // 폰 대기열 항목 하나 저장: 사진(선택) → 영수증 → 품목. 같은 client_id 는 한 번만 들어감.
 async function save(x) {
   const m = await me();
   const r = x.json.result || {}, card = r.card || {};
-  let photo = null;
-  if (PHOTO === 'temp' && x.blob && m.consent_train) {   // 사진은 학습 제공에 동의한 사람만 (운영자 PC로 옮겨진 뒤 서버에서 지움)
-    photo = `${m.household_id}/${x.id}.jpg`;
-    await api(`/storage/v1/object/rc-photos/${photo}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: x.blob });
-  }
+  let photo = x.photo || null;   // 읽기 시작할 때 이미 올린 사진 (uploadPhoto)
+  if (!photo && x.blob) photo = await uploadPhoto(x.id, x.blob);
   const row = {
     client_id: x.id, household_id: m.household_id, owner_id: m.user_id,
     status: x.json.status, store: r.store || null, store_src: r.store_src || null, biz_no: r.bizNo || null,
@@ -119,5 +124,5 @@ async function saveCard(c, kind, old = []) {
 async function members() { const m = await me(); return (await api(`/rest/v1/rc_members?household_id=eq.${m.household_id}&select=user_id,name`)).json(); }
 // 로그인한 사람 이름 (카카오·구글 프로필)
 async function profileName() { try { const u = await (await api('/auth/v1/user')).json(); const md = u.user_metadata || {}; return md.name || md.full_name || md.nickname || md.preferred_username || ''; } catch (e) { return ''; } }
-return { list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+return { uploadPhoto, list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();
