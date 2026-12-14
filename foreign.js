@@ -19,7 +19,7 @@ const COUNTRY_HINT = [['PHP', /\btin\b|cebu|manila|makati|quezon|philippines|\bb
 const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*total|total\s*due|total\s*sales|total\s*a\s*pagar|importe\s*total|zu\s*zahlen|gesamtbetrag|endbetrag|montant\s*total|net\s*[àa]\s*payer|totale\s*complessivo/i, 10], [/\bi?mporto\b/i, 8],
   [/(?<!zwischen)summe\b|\bgesamt\b|\btotale\b/i, 8],   // 독일어 Summe/Gesamt (Zwischensumme=소계 제외), 이탈리아어 Totale
   [/\btotal\b(?!\s*(items?|qty|quantity|savings?|discount|art[ií]culos))/i, 7], [/合\s*計|合计|お会計|total\s*php|tổng\s*cộng|\btoplam\b/i, 9],
-  [/金\s*額|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
+  [/金\s*[額额]|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
   [/zwischensumme|\bsub\s*-?\s*total\b|小\s*計/i, 3]];   // 합계 낱말이 안 읽혔을 때만 (세금 포함 나라는 소계 = 합계인 경우가 많음)
 // 합계 낱말이 있어도 합계가 아닌 줄: 받은 돈·거스름·세금 합계 (お預り合計 ¥5,000 을 합계로 잡던 문제)
 const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|\b[o0]\.\s*mwst|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
@@ -28,7 +28,8 @@ const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리�
 const fixOcr = l => l.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
-  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計');   // Tota 1, 合 言十·合十 (計가 쪼개짐)
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計')
+  .replace(/^(\s*)(?:[盖蓋]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
@@ -213,7 +214,9 @@ function parse(rawLines) {
     if (cur === 'CHF' && /\beuro?\b|€/i.test(l) && !/chf/i.test(l)) return;   // 스위스 영수증의 유로 환산 합계
     for (const [re, w0] of TOTAL_EN) {
       if (!re.test(l)) continue;
-      const same = MONEY_END.exec(l), mm = same || (i + 1 < lines.length && (!/[A-Za-z]{3}/.test(lines[i + 1]) || /\d\s*円/.test(lines[i + 1])) ? MONEY_END.exec(lines[i + 1]) : null);
+      const same = MONEY_END.exec(l) || new RegExp('(?:合\\s*計|\\btotal\\b)\\s*[:：]?\\s*[¥$]?\\s*(' + NUM + ')(?=\\s+[^\\d\\s][^\\d]*$)', 'i').exec(l);   // 금액 뒤 잡티(合計 2,730 担)
+      const nx = i + 1 < lines.length && !/預\s*り|釣/.test(lines[i + 1]) ? lines[i + 1] : '';   // 다음 줄이 받은 돈·거스름(お預り 5,000)이면 합계로 쓰지 않음
+      const mm = same || (nx && (!/[A-Za-z]{3}/.test(nx) || /\d\s*円/.test(nx)) ? MONEY_END.exec(nx) : null);
       const w = same ? w0 : w0 - 0.5;   // 금액이 다음 줄에 있는 것보다 같은 줄에 있는 합계를 믿음 (세금 표 머리줄 TOTAL 아래 숫자 줄)
       let v = mm ? num(mm[1]) : null;
       if (same) {   // 같은 줄 금액들: 끝에 붙은 한 자리 잡티(3,552 7)는 버리고, 소계 줄은 가장 큰 금액(小計本体¥5,004/総額¥5,004 ¥87)
