@@ -25,7 +25,7 @@ const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*tota
 const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|\b[o0]\.\s*mwst|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
 const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리줄 (GR MWST TOTAL MWST) — 금액이 같은 줄에 없으면 건너뜀
 // 글자 인식이 자주 틀리는 합계 낱말 바로잡기: IOTAL→TOTAL, Tota1→Total, TotalCHF→Total CHF, 전각 숫자·쉼표
-const fixOcr = l => l.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
+const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐−]/g, '-').replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
   .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計')
@@ -126,7 +126,9 @@ function storeFromWeb(lines) {   // 상호가 잘려 안 보이면 영수증의 
 const STORE_CONT = /^(?:AT|&|AND|OF|THE|CO\.?|INC\.?)?\s*[A-Z][A-Z&'. ]{1,24}$/;
 const STORE_STOP_EN = /kasse|welcome|thank|receipt|invoice|official|sales|customer|copy|tax|vat|tin|tel|phone|store\s*#|cashier|order|table|server|guest/i;
 // 이름이 로고로만 찍혀 글자로 안 나오는 체인: 영수증에 함께 찍히는 표어·본사 주소·가타카나 이름으로 알아봄 (일반 정보, 영수증에서 배운 것 아님)
-const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWSON'], [/ドン\s*[・.]?\s*キホーテ|驚安の殿堂|青葉台\s*2-19-10|don\s*quijote/i, 'ドン・キホーテ'],
+const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWSON'], [/ドン\s*[・.]?\s*キホーテ|驚安の殿堂|青葉台\s*2\s*-\s*19\s*-\s*10|目[黒黑]区青葉台|don\s*quijote/i, 'ドン・キホーテ'],
+  [/[くく<]\s*ら\s*寿\s*司|kura\s*sushi/i, 'くら寿司'], [/551\s*(?:蓬|ホウライ)/, '551蓬莱'], [/\bnagomi\b/i, 'TAX FREE SHOP 和 NAGOMI'],
+  [/\bt?ommy\s*[-.]?\s*[I1]?\s*h[il1]lf[il1]ger/i, 'TOMMY HILFIGER'], [/スシロー|sushiro/i, 'スシロー'], [/吉野家|yoshinoya/i, '吉野家'], [/すき家/, 'すき家'], [/一蘭|ichiran/i, '一蘭'], [/コメダ珈琲/, 'コメダ珈琲店'],
   [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セブン\s*-?\s*イレブン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
   [/ダ[イィ]コクドラッグ/, 'ダイコクドラッグ'], [/マツモトキヨシ|matsumoto\s*kiyoshi/i, 'マツモトキヨシ'], [/サンドラッグ/, 'サンドラッグ'], [/ココカラファイン/, 'ココカラファイン'],
   [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
@@ -167,7 +169,7 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   let s = store1(lines);
   const c = chain(lines);
   HIT = '';
-  if (c && !(s && nrm(s).includes(nrm(c)))) { HIT = 'chain:' + c; return c; }
+  if (c && !(s && nrm(s).startsWith(nrm(c)))) { HIT = 'chain:' + c; return c; }
   const b = brand(lines);
   const si = s ? lines.findIndex(l => l.includes(s)) : 99;   // 사전 브랜드는 고른 상호 줄 바로 아래까지만 (아래 품목 줄의 'Bento' 등 무시)
   if (b && b[1] <= (si < 0 ? 99 : si + 1) && !(s && (bnrm(s).includes(bnrm(b[0])) || bnrm(b[0]).includes(bnrm(s))))) { HIT = 'brand:' + b[0]; return b[0]; }
@@ -183,7 +185,7 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   return s;
 }
 const STORE_LABEL = /(?:加盟店名|merchant\s*name)\s*[:：]?\s*(.+)$/i;   // 카드 전표: '加盟店名 JINAIR SALES JAPAN'
-const NOT_STORE = /please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
+const NOT_STORE = /お買い?上げ|ありがと|[輸輪]出確認|返品|お取替|できません|。\s*$|please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
 function store1(lines) {
   for (const l of lines) { const m = STORE_LABEL.exec(l); if (m && count(m[1], LETTER) >= 3) return m[1].trim().replace(/\s{2,}/g, ' '); }
   for (const l of lines.slice(0, 6)) {
