@@ -65,7 +65,7 @@ const RP = (() => {
   const TIME_RE = /(?<!\d)([01]?\d|2[0-3])\s*:\s*([0-5]\d)/;
   const BIZ_RE = /(?<!\d)(\d{3})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{5})(?!\d)/;
   const TOTAL_KEYS = [['수납금액', 10], ['납부할금액', 10], ['납부하실금액', 10], ['본인부담금', 9], ['납부한금액', 9], ['주유금액', 9], ['징수금액', 9],
-    ['총요금', 9], ['당월요금합계', 9], ['결제금액', 10], ['받을금액', 10], ['총결제금액', 10], ['판매금액', 9], ['결제액', 9], ['실결제', 9], ['카드결제', 8], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
+    ['총요금', 9], ['당월요금합계', 9], ['결제금액', 10], ['받을금액', 10], ['결제대상금액', 10], ['결제할금액', 10], ['총결제금액', 10], ['판매금액', 9], ['결제액', 9], ['실결제', 9], ['카드결제', 8], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
     ['총액', 8], ['총합계', 8], ['총구매액', 8], ['판매총액', 7], ['총금액', 8], ['합계', 6], ['total', 6]];
   const NOT_TOTAL = /공단|보험자|진료비총액|총약제비|환자부담총액|이미납부|면세|누적|잔여|가용/;   // 합계처럼 보이지만 실제 낸 돈이 아닌 줄
   const NON_ITEM = ['합계', '총액', '부가세', '부가가치세', '과세', '면세', '공급가', 'vat', '카드', '승인', '거스름', '받은', '현금', '포인트',
@@ -73,6 +73,7 @@ const RP = (() => {
     '잔액', '적립', '번호', 'pos', '계산원', '캐셔', '고객', '감사', '교환', '환불', '상호', '매장', '점포', '봉사료', '물품가액'];
 
   function bizValid(d) {
+    if (!/^\d{10}$/.test(d) || d.slice(0, 3) < '101' || d.slice(3, 5) === '00' || new Set(d).size === 1) return false; // 가짜·견본 번호(000-00-00000 등)는 체크섬이 맞아도 무효 (PC와 같음)
     const n = [...d].map(Number), w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
     let s = 0; for (let i = 0; i < 9; i++) s += n[i] * w[i];
     s += Math.floor(n[8] * 5 / 10);
@@ -169,6 +170,9 @@ const RP = (() => {
       if (Math.abs(one[i + 1] - c / 11) <= 1 && lines.slice(i + 2, i + 5).some((_, j) => one[i + 2 + j] === c)) tri = { i, supply: one[i], vat: one[i + 1], total: c };
     }
     const labeled = {};   // 합계 이름표 줄마다 찍힌 금액 (몇 번 찍혔는지)
+    // 현금 받은 돈·거스름돈: 거스름돈이 찍힌 영수증의 '받은 금액'은 손님이 낸 돈이지 합계가 아님 (받은 20,000 - 거스름 2,900 = 합계 17,100) (PC와 같음)
+    const chgLine = lines.find(l => /거스름|잔돈|거스른/.test(key(l)) && lastMoney(l) != null), change = chgLine ? lastMoney(chgLine) : null;
+    let received = null;
     let score = -1; const used = new Set();
     lines.forEach((l, i) => {
       const k = key(l);
@@ -177,6 +181,7 @@ const RP = (() => {
         amt = lastMoney(lines[i + 1]); if (amt != null) used.add(i + 1);   // '총액' 다음 줄에 금액만
       }
       if (amt == null) return;
+      if (change != null && /받은|받을돈|내신|투입/.test(k) && !/받을금액/.test(k)) { received = amt; used.add(i); return; }
       if (/(금액|결제)\/.{0,3}(포인트|잔여|적립)/.test(k)) {   // '결제금액/잔여포인트 12,300/4,560' → 앞의 금액만. 나눠지지 않으면 안 씀
         const ms = l.match(/(\d{1,3}(?:,\d{3})+|\d+)\s*\/\s*[\d,]+\s*$/);
         if (!ms) { used.add(i); return; }
@@ -193,6 +198,7 @@ const RP = (() => {
       if (/공급가|과세물품|물품가액|과세금액|과세합|과세액/.test(k)) { r.supply = amt; used.add(i); }
       if (/할인|에누리|쿠폰/.test(k) && !/할인전|할인가/.test(k)) { r.discount += Math.abs(amt); used.add(i); }
     });
+    if (r.total == null && received && change != null && received > change) r.total = received - change; // 합계 줄이 없으면 받은 돈 - 거스름돈
     if (r.total == null && r.supply && r.vat != null) {   // 합계 라벨을 못 찾으면: 공급가액 + 부가세 와 같은 금액이 찍힌 줄
       const want = r.supply + r.vat;
       if (lines.some(l => numbers(l).some(n => priceTok(n) && n.value === want))) r.total = want;
