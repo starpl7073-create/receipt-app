@@ -113,10 +113,9 @@ const idb = () => new Promise((ok, no) => { const r = indexedDB.open('receipt', 
 async function qAll() { const d = await idb(); return new Promise(ok => { const r = d.transaction('q').objectStore('q').getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => ok([]); }); }
 async function qPut(x) { const d = await idb(); return new Promise(ok => { const t = d.transaction('q', 'readwrite'); t.objectStore('q').put(x); t.oncomplete = ok; t.onerror = ok; }); }
 async function qDel(id) { const d = await idb(); return new Promise(ok => { const t = d.transaction('q', 'readwrite'); t.objectStore('q').delete(id); t.oncomplete = ok; t.onerror = ok; }); }
-let flushing = false, flushAgain = false;
+let flushing = false;
 async function flush() {
-  if (flushing) { flushAgain = true; return; }   // 올리는 중에 새로 읽은 영수증은 끝난 뒤 이어서 올림
-  flushAgain = false;
+  if (flushing) return;
   const useSb = !!(await SB.token());   // 수퍼베이스 로그인돼 있으면 거기로 바로 저장
   if (!useSb && !(await accessToken())) { showQueue(); return; }   // 로그인 전이면 자동 업로드 안 함 (공유 버튼 사용)
   flushing = true;
@@ -132,7 +131,7 @@ async function flush() {
         markUploaded(x.id, true);
       } catch (e) { markUploaded(x.id, false, e.message); break; }
     }
-  } finally { flushing = false; showQueue(); if (flushAgain) setTimeout(flush, 0); }
+  } finally { flushing = false; showQueue(); }
 }
 async function showQueue() { const n = (await qAll()).length; $('qinfo').textContent = n ? T('queue', n) : ''; }
 
@@ -328,7 +327,7 @@ function scaled(src, maxSide) {
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
-async function headerCands(canvas, boxes, model, ocr = OCR) {   // 큰 글씨 상호: 머리 부분만 작게 줄여 다시 읽기
+async function headerCands(canvas, boxes, model) {   // 큰 글씨 상호: 머리 부분만 작게 줄여 다시 읽기
   const hb = RP.headerBottom(boxes, canvas.height);
   if (hb < 24) return [];
   const out = [];
@@ -337,15 +336,15 @@ async function headerCands(canvas, boxes, model, ocr = OCR) {   // 큰 글씨 �
     const c = new OffscreenCanvas(tw + 48, ch + 48), x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
     x.drawImage(canvas, 0, 0, canvas.width, hb + 6, 24, 24, tw, ch);
-    for (const l of RP.groupRows(await ocr.read(c, null, model))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
+    for (const l of RP.groupRows(await OCR.read(c, null, model))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
   }
   return out;
 }
-async function processFile(file, cap, ocr = OCR, st = setSt) {
+async function processFile(file, cap) {
   const t0 = performance.now();
-  st(T('engine'), 0.02);
+  setSt(T('engine'), 0.02);
   let model = I18N.model();
-  await ocr.init(m => st(ocrMsg(m), 0.05), model);
+  await OCR.init(m => setSt(ocrMsg(m), 0.05), model);
   const bmp = await loadBitmap(file);
   // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
   // 비스듬히 찍힌 종이는 먼저 네 모서리로 반듯하게 펴고 (수동 찍기·사진첩), 그다음 기울기·그림자 보정
@@ -356,8 +355,8 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
   let photoA = null;
   if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
-  st(T('finding'), 0.1);
-  let boxes = await ocr.read(canvas, (i, n) => st(T('reading', i, n), 0.1 + 0.5 * i / n), model);
+  setSt(T('finding'), 0.1);
+  let boxes = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.1 + 0.5 * i / n), model);
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
   // 점수 = 확실하게 읽은 글자 수 (모르는 글자는 모델이 건너뛰므로, 숫자만 읽고 확신하는 경우를 걸러냄)
   const len = b => b.text.replace(/\s/g, '').length;
@@ -370,10 +369,10 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   if (tryOthers) {
     const order = { korean: ['multi', 'latin'], latin: ['multi', 'korean'], multi: ['latin', 'korean'] }[model] || [];
     for (const m of order) {
-      st(T('retry'), 0.62);
+      setSt(T('retry'), 0.62);
       try {
-        await ocr.init(x => st(ocrMsg(x), 0.62), m);
-        const b2 = await ocr.read(canvas, (i, n) => st(T('reading', i, n), 0.62 + 0.1 * i / n), m, boxes.boxes);
+        await OCR.init(x => setSt(ocrMsg(x), 0.62), m);
+        const b2 = await OCR.read(canvas, (i, n) => setSt(T('reading', i, n), 0.62 + 0.1 * i / n), m, boxes.boxes);
         b2.boxes = boxes.boxes;
         const s2 = score(b2);
         if (s2 > best * 1.05) { boxes = b2; best = s2; model = m; }
@@ -387,7 +386,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   const fixed = RP.applyCorrections(ocrText, dict.corrections);
   const texts = fixed.split('\n').filter(l => l.trim());
   let r, checks;
-  st(T('findStore'), 0.75);
+  setSt(T('findStore'), 0.75);
   if (FP.isForeign(texts)) {   // 해외 영수증: 통화·날짜·품목을 나라 방식대로
     await FP.loadBrands('brands.json?v=nsi1');   // 세계 체인 사전 (해외 영수증일 때만, 약 140KB)
     r = FP.parse(texts); r.store_src = r.store ? '해외' : '';
@@ -398,7 +397,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   } else {
     r = RP.parse(fixed); r.currency = 'KRW';
     if (!window.KCH_OK) try { RP.setChains(await (await fetch('kchains.json?v=k1')).json()); window.KCH_OK = true; } catch (e) { console.warn('체인 사전', e); }   // 국내 체인 사전 (처음 한 번, 약 200KB)
-    const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model, ocr), dict.stores);
+    const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model), dict.stores);
     r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
     // 영수증 전체를 보는 문맥 모델: 규칙이 못 찾은 합계·상호를 채우고, 다르면 계산이 맞는 쪽을 고름
     let f = null;
@@ -410,7 +409,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
     try { RP.decideTotal(r, texts, f); } catch (e) { console.warn('합계 종합', e); }
     try { RP.decideStore(r, texts); } catch (e) { console.warn('상호 종합', e); }
     // 주소로 찾은 가게 이름이 영수증 글줄에 찍혀 있으면 그 가게 하나로 정함 (전국 상가정보, 그 시군구 파일만 처음 한 번 받음, PC store_db.py 와 같은 계산)
-    try { if (window.AddrDB) { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }
+    try { if (typeof AddrDB !== 'undefined') { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }   // const AddrDB 는 window 에 안 붙어서 typeof 로 확인
     try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
@@ -428,7 +427,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   }
   // 사전 항목별 쓰인 횟수 기록 (나중에 안 쓰이는 항목을 폰 사전에서 뺄 근거, PC로 가는 결과에도 남김)
   const hit = r.dict_hit || (r.store_src === '체인사전' ? 'kchain:' + r.store : '');
-  if (hit) { const d2 = ls.get('dict', { stores: {}, corrections: {} }); d2.hits = d2.hits || {}; d2.hits[hit] = (d2.hits[hit] || 0) + 1; ls.set('dict', d2); r.dict_hit = hit; }   // 여러 장을 동시에 읽으므로 저장 직전에 다시 읽어서 더함
+  if (hit) { dict.hits = dict.hits || {}; dict.hits[hit] = (dict.hits[hit] || 0) + 1; ls.set('dict', dict); r.dict_hit = hit; }
   // 상호가 사전·사업자번호·사람 확인으로 확인되지 않으면 '통과' 안 함 (틀린 통과 0 목표, 한 번 확인한 가게는 다음부터 통과)
   // 처음 보는 가게라도 사용자에게 묻지 않음: 사진과 함께 PC로 가서 운영자 쪽(Claude)이 사진을 보고 정답을 정해 학습
   if (r.store && !storeConfirmed(r, dict)) r.store_new = true;
@@ -441,13 +440,11 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   const blob = await up.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0), capture: cap || null };
   await qPut({ id, blob, json });
-  const item = { id, blob, json };
-  lastItem = item;
+  lastItem = { id, blob, json };
   addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, cardo: { co: r.card.co, head: r.card.head, tail: r.card.tail }, kind: r.card.kind });
   drawResult(r, checks, status, ocrText, json.ms);
-  st(T('done', (json.ms / 1000).toFixed(1)), 1);
+  setSt(T('done', (json.ms / 1000).toFixed(1)), 1);
   flush();
-  return item;
 }
 function storeConfirmed(r, dict) {
   const src = r.store_src || '', s = (r.store || '').replace(/\s/g, '');
@@ -611,23 +608,11 @@ async function runFiles(files, cap) {
   const done = [];
   if ($('batchKinds')) $('batchKinds').hidden = true;
   try {
-    // 여러 장: 일꾼 수(폰은 최대 2)만큼 동시에 읽고, 다 읽은 장부터 바로 저장·업로드
-    // 한 장: 지금과 똑같이 진행 표시
-    const n = files.length, lanes = n > 1 ? Math.min(OCRP.N, n) : 1, res = new Array(n);
-    let next = 0, fin = 0;
-    const tick = () => { batchTag = n > 1 ? `${fin}/${n} ${T('batchDone')} · ` : ''; };
-    const bst = n > 1 ? (t, p) => { tick(); $('st').textContent = batchTag + t; $('pg').style.width = Math.round(100 * fin / n) + '%'; } : setSt;
-    tick();
-    await Promise.all(Array.from({ length: lanes }, async (_, k) => {
-      const ocr = OCRP.lane(k);
-      while (next < n) {
-        const i = next++;
-        try { res[i] = await processFile(files[i], cap ? { ...cap } : null, ocr, bst); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
-        fin++; if (n > 1) bst(T('batchReading'));
-      }
-    }));
-    for (const x of res) if (x) done.push(x);
-    if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n), 1); }
+    for (let i = 0; i < files.length; i++) {   // 한 장씩 차례로 읽고, 장마다 따로 저장·업로드
+      batchTag = files.length > 1 ? `${i + 1}/${files.length} · ` : '';
+      lastItem = null;
+      try { await processFile(files[i], cap ? { ...cap } : null); if (lastItem) done.push(lastItem); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+    }
     if (files.length > 1) drawBatchKinds(done);
   } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = $('btnCam').disabled = false; $('cam').value = $('lib').value = ''; }
 }
@@ -785,6 +770,6 @@ document.addEventListener('i18n', () => {
     if (!ls.get('target', null) && ls.get('shareUrl', '')) { try { await resolveShare(ls.get('shareUrl', '')); } catch (e) {} }
     syncDict(); flush();
   }
-  OCRP.warm(m => setSt(ocrMsg(m)), I18N.model()).then(() => setSt(T('ready'), 0)).catch(e => setSt(T('modelFail', e.message)));
+  OCR.init(m => setSt(ocrMsg(m)), I18N.model()).then(() => setSt(T('ready'), 0)).catch(e => setSt(T('modelFail', e.message)));
 })();
 }
