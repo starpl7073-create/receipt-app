@@ -103,6 +103,7 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 </style>
   <div id="work" hidden><div class="wkh"><span>방금 찍은 영수증</span><button type="button" id="wkClose">닫기</button></div>
   <section class="batchk" id="batchKinds" hidden></section>
+  <section id="blankBox" hidden></section>
   <section id="result"></section></div>
 <style>
 .dash{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 12px;margin-top:18px}
@@ -390,6 +391,10 @@ main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
 .wkh{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:700}
 .wkh button{min-height:40px;border-radius:20px;font-size:14px;font-weight:600}
 #work .slip{margin-top:10px}
+#blankBox{background:var(--amber);border-radius:20px;padding:16px;margin-top:10px}
+#blankBox>b{display:block;font-size:17px}#blankBox>small{display:block;font-size:14px;margin:4px 0 12px}
+.bl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.bl img{width:72px;height:96px;object-fit:cover;border-radius:10px}.bl button{font-size:14px}
+#blRetry{width:100%;min-height:52px;border:0;background:var(--g2);color:#fff;font-weight:700}
 /* 보관함 */
 #boxDlg{color:var(--ink)}
 .bx-top{display:grid;grid-template-columns:48px 1fr 48px;background:linear-gradient(120deg,#003c33,#00604c);padding:calc(10px + env(safe-area-inset-top)) 8px 12px}
@@ -477,11 +482,11 @@ main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
 <script src="foreign.js?v=jp7"></script>
 <script src="categories.js?v=ins1"></script>
 <script src="photofix.js?v=warp1"></script>
-<script src="autocap.js?v=ac5"></script>
+<script src="autocap.js?v=ac6"></script>
 <script src="ocr.js?v=sl1"></script>
 <script src="ocrpool.js?v=w3"></script>
 <script src="linemodel.js?v=fix2"></script>
 <script src="sb.js?v=up1"></script>
-<script src="app.js?v=h1"></script>
+<script src="app.js?v=h2"></script>
 </body>
 </html>

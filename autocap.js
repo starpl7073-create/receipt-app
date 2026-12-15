@@ -432,6 +432,15 @@ const AutoCap = (() => {
     if (a.sharp < P.sharp || a.edge < 12) return [false, 'blur', long];
     return [true, 'hold', long];
   }
+  // 늦게 나온 사진(p)이 누른 순간 화면(f)보다 못하지 않은지: 더 흐리거나, 영수증이 사라지거나, 더 잘렸으면 안 씀
+  function photoOk(p, f) {
+    if (!f) return true;
+    if (p.sharp < f.sharp - 0.03) return false;
+    if (!f.paper) return true;
+    if (!p.paper || p.paper.frac < 0.6 * f.paper.frac) return false;
+    const n = x => Object.values(x.paper.touch).filter(Boolean).length;
+    return n(p) <= n(f);
+  }
   let ui = null;
   function css() {
     if (document.getElementById('acCss')) return;
@@ -496,21 +505,24 @@ const AutoCap = (() => {
       if (state.busy || !ui) return; state.busy = true;
       const fl = $q('.flash'); fl.style.opacity = 0.7; setTimeout(() => fl.style.opacity = 0, 120);
       try {
-        let blob = null;
+        // 누른 순간의 화면을 먼저 잡아 둠. 사진 기능은 몇 초 늦게 찍히기도 해서, 그사이 폰이 움직였으면 이 화면을 씀
+        const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+        c.getContext('2d').drawImage(video, 0, 0);
+        const t1 = performance.now();
+        let blob = null, a = null, used = 'frame', lag = 0;
+        try { a = analyze(c); } catch (e) { a = state.lastA; }
         // 안드로이드 크롬: 사진 기능으로 원래 화질 사진 (안 되면 동영상 한 장면)
         try {
           if (typeof ImageCapture !== 'undefined') {
             const ic = new ImageCapture(stream.getVideoTracks()[0]);
             blob = await Promise.race([ic.takePhoto(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500))]);
+            lag = Math.round(performance.now() - t1);
+            const bm = await createImageBitmap(blob), pa = analyze(bm); bm.close();
+            if (photoOk(pa, a)) { a = pa; used = 'photo'; } else blob = null;
           }
         } catch (e) { blob = null; }
-        if (!blob) {
-          const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
-          c.getContext('2d').drawImage(video, 0, 0);
-          blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.95));
-        }
-        const a = state.lastA;
-        const info = { mode: how, preset: prefs().preset, w: video.videoWidth, h: video.videoHeight,
+        if (!blob) blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.95));
+        const info = { mode: how, shot: used, lag, preset: prefs().preset, w: video.videoWidth, h: video.videoHeight,
           sharp: a ? +a.sharp.toFixed(3) : null, tilt: a && a.paper ? +a.paper.tilt.toFixed(1) : null, waited_ms: Math.round(performance.now() - state.t0),
           last: state.code || '', why: state.why || {} };   // why: 기다리는 동안 어떤 이유로 안 찍혔는지 횟수 (기준 조정용)
         const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
@@ -557,6 +569,6 @@ const AutoCap = (() => {
     ui.root.remove(); ui = null;
   }
 
-  return { open, close, analyze, findPaper, sharpness, judge, libraryWarnings, PRESETS, prefs, savePrefs };
+  return { open, close, photoOk, analyze, findPaper, sharpness, judge, libraryWarnings, PRESETS, prefs, savePrefs };
 })();
 if (typeof module !== 'undefined') module.exports = AutoCap;

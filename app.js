@@ -355,12 +355,12 @@ function syncDock() {
   $('dockSt').classList.toggle('idle', !t || t === T('ready'));
   if ($('pg').style.width === '100%' && !$('cam').disabled) stTimer = setTimeout(() => $('dockSt').classList.add('idle'), 6000);
 }
-function syncWork() { $('work').hidden = !$('result').firstChild && $('batchKinds').hidden; $('wkClose').hidden = !$('batchKinds').hidden; }
+function syncWork() { $('work').hidden = !$('result').firstChild && $('batchKinds').hidden && $('blankBox').hidden; $('wkClose').hidden = !$('batchKinds').hidden; }
 new MutationObserver(syncDock).observe($('st'), { childList: true, characterData: true, subtree: true });
 new MutationObserver(syncDock).observe($('cam'), { attributes: true, attributeFilter: ['disabled'] });
 new MutationObserver(syncWork).observe($('result'), { childList: true });
 new MutationObserver(syncWork).observe($('batchKinds'), { attributes: true, attributeFilter: ['hidden'] });
-$('wkClose').addEventListener('click', () => { $('result').innerHTML = ''; scrollTo(0, 0); });
+$('wkClose').addEventListener('click', () => { $('result').innerHTML = ''; blanks = []; drawBlanks(); scrollTo(0, 0); });
 syncDock(); syncWork();
 
 $('hist').addEventListener('click', async e => {
@@ -418,6 +418,31 @@ async function upright(canvas, boxes, model, ocr) {
 }
 // 올리는 사진: 긴 변 2400, jpeg 0.9 (줄이면 PC 상호 인식이 나빠진 영수증이 있어 그대로 둠, 2026-12-14)
 const UP_SIDE = 2400, UP_Q = 0.9;
+// 가게·날짜·금액을 모두 못 찾고 글자도 이보다 적으면 못 쓰는 사진. 지금까지 183장: 못 쓰는 3장은 22자 이하, 나머지는 모두 110자 이상
+const MIN_CH = 40;
+const isBlank = (r, txt) => !r.store && r.total == null && !r.date && txt.replace(/\s/g, '').length < MIN_CH;
+let blanks = [];
+function drawBlanks() {
+  const box = $('blankBox'); for (const i of box.querySelectorAll('img')) URL.revokeObjectURL(i.src);
+  box.innerHTML = blanks.length ? `<b>${blanks.length > 1 ? blanks.length + '장은 ' : ''}글자를 거의 못 읽어서 저장하지 않았어요</b><small>영수증 전체가 화면에 들어오게 하고, 잠깐 멈춰서 다시 찍어 주세요.</small>` +
+    blanks.map((x, i) => `<div class="bl"><img src="${URL.createObjectURL(x.blob)}" alt="못 읽은 사진"><button type="button" data-b="${i}">그래도 저장</button></div>`).join('') + '<button type="button" id="blRetry">다시 찍기</button>' : '';
+  box.hidden = !blanks.length; syncWork();
+}
+$('blankBox').addEventListener('click', async e => {
+  if (e.target.id === 'blRetry') return $('btnCam').click();
+  const b = e.target.closest('button[data-b]'); if (!b) return;
+  const x = blanks.splice(+b.dataset.b, 1)[0]; drawBlanks(); await keepItem(x);
+});
+async function keepItem(item) {
+  const { id, blob, json } = item, r = json.result;
+  if (!photoUp[id]) startPhoto(id, blob);
+  await qPut(item);
+  lastItem = item;
+  addHist({ id, store: r.store, date: r.date || json.created.slice(0, 10), total: r.total, cur: r.currency, status: json.status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, cardo: { co: r.card.co, head: r.card.head, tail: r.card.tail }, kind: r.card.kind });
+  drawResult(r, json.checks, json.status, json.ocr_text, json.ms);
+  flush();
+  return item;
+}
 async function processFile(file, cap, ocr = OCR, st = setSt) {
   const t0 = performance.now();
   st(T('engine'), 0.02);
@@ -428,7 +453,6 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   const now = new Date(), p2 = n => String(n).padStart(2, '0');
   const id = `receipt_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}_${Math.random().toString(36).slice(2, 6)}`;
   const blob = await scaled(bmp, UP_SIDE).convertToBlob({ type: 'image/jpeg', quality: UP_Q });
-  startPhoto(id, blob);
   // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
   // 비스듬히 찍힌 종이는 먼저 네 모서리로 반듯하게 펴고 (수동 찍기·사진첩), 그다음 기울기·그림자 보정
   let base = scaled(bmp, 2000), flat = 'off';
@@ -440,6 +464,8 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
   st(T('finding'), 0.1);
   let boxes = await ocr.read(canvas, (i, n) => st(T('reading', i, n), 0.1 + 0.5 * i / n), model);
+  // 글자가 어느 정도 보이면 바로 사진을 올리기 시작. 거의 안 보이면 저장이 정해진 뒤에 올림 (못 쓰는 사진을 서버에 남기지 않게)
+  if (boxes.reduce((t, b) => t + b.text.replace(/\s/g, '').length, 0) >= MIN_CH) startPhoto(id, blob);
   try { const u = await upright(canvas, boxes, model, ocr); canvas = u.canvas; boxes = u.boxes; if (cap && u.turned) cap.turned = u.turned; } catch (e) { console.warn('사진 세우기', e); }
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
   // 점수 = 확실하게 읽은 글자 수 (모르는 글자는 모델이 건너뛰므로, 숫자만 읽고 확신하는 경우를 걸러냄)
@@ -530,14 +556,10 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   if (photoA) checks.push(...AutoCap.libraryWarnings(photoA, r));
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0), capture: cap || null };
-  await qPut({ id, blob, json });
-  const item = { id, blob, json };
-  lastItem = item;
-  addHist({ id, store: r.store, date: r.date || now.toISOString().slice(0, 10), total: r.total, cur: r.currency, status, up: 'waiting', cat: r.category, cats: r.catTotals, card: r.card.label, cardo: { co: r.card.co, head: r.card.head, tail: r.card.tail }, kind: r.card.kind });
-  drawResult(r, checks, status, ocrText, json.ms);
+  if (isBlank(r, ocrText)) { blanks.push({ id, blob, json }); drawBlanks(); st('다시 찍어 주세요', 1); return null; }
+  await keepItem({ id, blob, json });
   st(T('done', (json.ms / 1000).toFixed(1)), 1);
-  flush();
-  return item;
+  return lastItem && lastItem.id === id ? lastItem : { id, blob, json };
 }
 function storeConfirmed(r, dict) {
   const src = r.store_src || '', s = (r.store || '').replace(/\s/g, '');
@@ -697,7 +719,7 @@ $('dictFile').addEventListener('change', async e => {
 });
 
 async function runFiles(files, cap) {
-  $('result').innerHTML = ''; scrollTo(0, 0);
+  $('result').innerHTML = ''; blanks = []; drawBlanks(); scrollTo(0, 0);
   $('cam').disabled = $('lib').disabled = $('btnCam').disabled = true;
   const done = [];
   if ($('batchKinds')) $('batchKinds').hidden = true;
