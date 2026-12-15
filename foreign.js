@@ -30,6 +30,7 @@ const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCo
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
   .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:[言信]\s*十|十)/g, '合計').replace(/^(\s*)小\s+(?=\d+\s*点)/, '$1小計 ').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
+    .replace(/(?<!\d)(20\d{2})\/(0[1-9]|1[0-2])7([0-2]\d|3[01])(?=\s+\d{1,2}:\d{2})/g, '$1/$2/$3')   // 2018/01727 10:45 → 2018/01/27 (빗금을 7로 읽음)
   .replace(/鱼(?=萬)/g, '魚')
   .replace(/(^|[^A-Za-z])([Tt])ota(?=\s+[$:]?\s*\d)/g, '$1$2otal').replace(/\b[UV]NDZ(?=,\d{3})/g, 'VND 2').replace(/回(?:車云|[転车])?寿司/g, '回転寿司')
   .replace(/(円)\s*[（(]税込[）)]\s*$/, '$1').replace(/^(\s*)R[LUI]{1,3}SUTSU\s*RESORT/i, '$1RUSUTSU RESORT')

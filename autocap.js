@@ -351,6 +351,18 @@ const AutoCap = (() => {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!ok[((y / B) | 0) * bw + ((x / B) | 0)]) t[y * w + x] = 0;
     return { c, t };
   }
+  // 영수증이 사진에 작게 찍혔으면 잘라 읽을 자리(0~1). 자르면 안 될 것 같으면 null. 사각형 밖이나 테두리에 글자 획이 있으면 자르지 않음. 2026-12-15
+  function zoomBox(canvas, paper, margin = 0.06, minGain = 1.15) {
+    if (!paper || !paper.quad) return null;
+    const W = canvas.width, H = canvas.height, xs = paper.quad.map(p => p[0]), ys = paper.quad.map(p => p[1]), ax = Math.min(...xs), bx = Math.max(...xs), ay = Math.min(...ys), by = Math.max(...ys);
+    const x0 = Math.max(0, ax - margin * (bx - ax)), x1 = Math.min(1, bx + margin * (bx - ax)), y0 = Math.max(0, ay - margin * (by - ay)), y1 = Math.min(1, by + margin * (by - ay));
+    const gain = Math.max(W, H) / Math.max((x1 - x0) * W, (y1 - y0) * H); if (gain < minGain || gain > 3) return null;
+    const G = grayOf(canvas, 0, 0, W, H, 640, true), t = textMap(G).t, b = 0.012; let n = 0, out = 0, rim = 0;
+    for (let y = 0; y < G.h; y++) for (let x = 0; x < G.w; x++) { if (!t[y * G.w + x]) continue; n++;
+      const u = (x + .5) / G.w, v = (y + .5) / G.h, inn = u >= x0 && u <= x1 && v >= y0 && v <= y1; if (!inn) out++;
+      if (u > x0 - b && u < x1 + b && v > y0 - b && v < y1 + b && (x0 > 0 && Math.abs(u - x0) < b || x1 < 1 && Math.abs(u - x1) < b || y0 > 0 && Math.abs(v - y0) < b || y1 < 1 && Math.abs(v - y1) < b)) rim++; }
+    return n < 200 || out > n * 0.01 || rim > n * 0.004 ? null : [x0, y0, x1, y1];
+  }
   function textQuad(G, strict) {
     const { w, h } = G, N = w * h, { c, t } = textMap(G, strict), ink = new Float64Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) { let r = 0; for (let x = 0; x < w; x++) { r += t[y * w + x]; ink[(y + 1) * (w + 1) + x + 1] = ink[y * (w + 1) + x + 1] + r; } }
@@ -700,6 +712,6 @@ const AutoCap = (() => {
     ui.root.remove(); ui = null;
   }
 
-  return { open, close, photoOk, textQuad, paperAround, grayOf, analyze, findPaper, sharpness, judge, libraryWarnings, PRESETS, prefs, savePrefs };
+  return { open, close, photoOk, zoomBox, textQuad, paperAround, grayOf, analyze, findPaper, sharpness, judge, libraryWarnings, PRESETS, prefs, savePrefs };
 })();
 if (typeof module !== 'undefined') module.exports = AutoCap;

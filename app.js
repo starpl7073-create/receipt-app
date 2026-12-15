@@ -456,7 +456,13 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   // 읽기 전에 사진 보정 (기울기·그림자). 저장하는 사진은 원본 그대로
   // 비스듬히 찍힌 종이는 먼저 네 모서리로 반듯하게 펴고 (수동 찍기·사진첩), 그다음 기울기·그림자 보정
   let base = scaled(bmp, 2000), flat = 'off';
-  try { const r = PhotoFix.flatten(base, AutoCap.analyze(base).paper); base = r.canvas; flat = r.why; } catch (e) { console.warn('원근 펴기', e); }
+    try {
+      const paper = AutoCap.analyze(base).paper, r = PhotoFix.flatten(base, paper), z = r.why === 'warp' ? null : AutoCap.zoomBox(base, paper); flat = r.why;
+      if (z) {   // 작게 찍힌 영수증: 원본 크기에서 그 자리만 잘라 크게 읽음
+        const x = Math.round(z[0] * bmp.width), y = Math.round(z[1] * bmp.height), w = Math.round((z[2] - z[0]) * bmp.width), h = Math.round((z[3] - z[1]) * bmp.height), cut = new OffscreenCanvas(w, h);
+        cut.getContext('2d').drawImage(bmp, x, y, w, h, 0, 0, w, h); base = scaled(cut, 2000); flat = 'zoom';
+      } else base = r.canvas;
+    } catch (e) { console.warn('원근 펴기', e); }
   if (cap) cap.flatten = flat;
   let canvas = PhotoFix.fix(base).canvas;
   // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)

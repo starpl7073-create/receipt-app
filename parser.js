@@ -813,14 +813,17 @@ const RP = (() => {
     if (pick > 0) { r.total_rule = r.total; r.total = pick; r.total_src = '음수 합계 → 카드 승인·세금 확인'; r.totalSure = both.length === 1; }
   }
   function wonTotal(r, texts) {
-    const T = r.total; if (!(T >= 7000) || String(T)[0] !== '7') return;
+    const T0 = r.total;
+    const won = texts.find(l => /합\s*계|총\s*액|결제금액/.test(l) && /^7\d{4,6}$/.test(l.replace(/\D/g, '')));   // 합계 줄의 숫자를 붙여 보면 7로 시작 ('7 7,800' → 77800)
+    if (won && r.total > 0 && won.replace(/\D/g, '') === '7' + String(r.total) && /7\s+7?\s*\d/.test(won)) r.total = +won.replace(/\D/g, '');
+    const T = r.total; if (!(T >= 7000) || String(T)[0] !== '7') { return; }
     let n = 0; const P = new Set();
     for (const l of texts) for (const m of moneysOf(l)) {
       if (m.value === T) n++;
       else if (/카드|신용|신한|국민|삼성|현대|롯데|하나|비씨|농협|우리|승인금액|결제금액/.test(strip(l)) && String(m.value).length === String(T).length && String(m.value).slice(1) === String(T).slice(1) && String(m.value)[0] === '1') P.add(m.value);
     }
-    if (n !== 1 || P.size !== 1) return;
-    const v = [...P][0]; if (r.supply > 0 && (v < r.supply || T < r.supply * 1.5)) return;
+    if (n > 1 || P.size !== 1) { if (T !== T0) r.total = T0; return; }
+    const v = [...P][0]; if (r.supply > 0 && (v < r.supply || T < r.supply * 1.5)) { r.total = T0; return; }
     r.total_rule = T; r.total = v; r.total_src = '원 기호 겹침 → 카드 승인 금액'; r.totalSure = r.supply > 0;
   }
   function decideTotal(r, texts, lm) {
