@@ -335,9 +335,15 @@ const AutoCap = (() => {
   // 바닥과 종이가 둘 다 희고 손 그림자가 가로지르면 밝기·색 덩어리로는 종이를 못 가른다 (그림자 경계를 변으로 착각).
   // 그래서 ① 글자가 모인 곳을 먼저 찾고 ② 그 둘레에서 바깥으로 나가며 '안팎이 한결같이 다른 곧은 선'을 종이 변으로 잡는다.
   // 그림자 경계는 글자를 가로지르거나 종이 변과 나란하지 않아서 여기에 걸리지 않는다
-  function textMap(G) {   // 주변보다 어두운 가는 획만 (그림자 경계처럼 넓은 명암 변화는 닫기로 지워져 0)
+  function textMap(G, strict) {   // 주변보다 어두운 가는 획만 (그림자 경계처럼 넓은 명암 변화는 닫기로 지워져 0)
     const { g, w, h } = G, N = w * h, c = gclose(g, w, h, 3), t = new Uint8Array(N);
     for (let i = 0; i < N; i++) if ((c[i] - g[i]) / (c[i] + 12) > 0.10 && c[i] > 35) t[i] = 1;
+    if (strict) {   // 종이와 바닥 사이의 좁은 그림자 띠는 뺌: 글자는 양옆이 모두 밝은 종이인데 그림자 띠는 한쪽만 밝음
+      const mx = new Float32Array(N), tp = new Float32Array(N), M = 5;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; for (let d = Math.max(0, x - M); d <= Math.min(w - 1, x + M); d++) if (c[y * w + d] > v) v = c[y * w + d]; tp[y * w + x] = v; }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; for (let d = Math.max(0, y - M); d <= Math.min(h - 1, y + M); d++) if (tp[d * w + x] > v) v = tp[d * w + x]; mx[y * w + x] = v; }
+      for (let i = 0; i < N; i++) if (t[i] && c[i] - g[i] <= 0.5 * (mx[i] - g[i])) t[i] = 0;
+    }
     // 종이 위의 획만: 둘레 바탕이 흰색·회색이어야 함 (나뭇결·색 있는 포장지는 빠짐). 바탕색 = 칸마다 획이 아닌 점들의 평균
     const B = 8, bw = Math.ceil(w / B), bh = Math.ceil(h / B), S = new Float64Array(bw * bh * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (t[i]) continue; const k = (((y / B) | 0) * bw + ((x / B) | 0)) * 4; S[k] += G.px[i * 4]; S[k + 1] += G.px[i * 4 + 1]; S[k + 2] += G.px[i * 4 + 2]; S[k + 3]++; }
@@ -345,8 +351,8 @@ const AutoCap = (() => {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!ok[((y / B) | 0) * bw + ((x / B) | 0)]) t[y * w + x] = 0;
     return { c, t };
   }
-  function textQuad(G) {
-    const { w, h } = G, N = w * h, { c, t } = textMap(G), ink = new Float64Array((w + 1) * (h + 1));
+  function textQuad(G, strict) {
+    const { w, h } = G, N = w * h, { c, t } = textMap(G, strict), ink = new Float64Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) { let r = 0; for (let x = 0; x < w; x++) { r += t[y * w + x]; ink[(y + 1) * (w + 1) + x + 1] = ink[y * (w + 1) + x + 1] + r; } }
     // 획이 어느 정도 촘촘한 칸만 (흩어진 잡티·바닥 무늬 한 줄은 빠짐)
     const m = new Uint8Array(N), rx = Math.max(4, Math.round(Math.min(w, h) * 0.03)), ry = Math.max(4, Math.round(Math.min(w, h) * 0.035));
@@ -398,22 +404,23 @@ const AutoCap = (() => {
         const xi = x - nx * 2.2, yi = y - ny * 2.2, xo = x + nx * 2.2, yo = y + ny * 2.2; if (!inb(xo, yo) || !inb(xi, yi)) { E[z] = 9; continue; }
         const e = val(xi, yi, L) - val(xo, yo, L), dc = Math.abs(val(xi, yi, CR) - val(xo, yo, CR)) + Math.abs(val(xi, yi, CB) - val(xo, yo, CB)), s = Math.min(1, Math.max(0, (Math.abs(e) - 0.012) / 0.035));
         E[z] = e > 0 ? s : -s; D[z] = dc > 0.02 ? Math.min(1, (dc - 0.02) / 0.02) : 0; }
+      let pol = 0;   // 변의 밝기 방향: + 안이 밝음(종이 끝), - 안이 어두움(그림자 끝일 수 있음)
       const ev = (o1, o2) => {   // 안팎 차이가 변 전체에서 한쪽으로 한결같아야 함
         let sm = 0, cc = 0, out = 0; for (let i = 0; i < K; i++) { const z = Math.round(o1 + (o2 - o1) * (i + .5) / K - O0) * K + i; if (E[z] === 9) { out++; continue; } sm += E[z]; cc += D[z]; }
-        return out > K * 0.35 ? -1 : Math.max(sm, -0.8 * sm, cc) / K; };
-      const best = []; for (let o1 = -2; o1 <= far; o1++) for (let o2 = Math.max(-2, o1 - slope); o2 <= Math.min(far, o1 + slope); o2++) { const s = ev(o1, o2); if (s < 0.2) continue; best.push([s - 0.10 * (o1 + o2) / 2 / Math.max(1, far) - 0.05 * Math.abs(o1 - o2) / slope, o1, o2, s]); }
+        pol = sm / K; return out > K * 0.35 ? -1 : Math.max(sm, -0.8 * sm, cc) / K; };
+      const best = []; for (let o1 = -2; o1 <= far; o1++) for (let o2 = Math.max(-2, o1 - slope); o2 <= Math.min(far, o1 + slope); o2++) { const s = ev(o1, o2); if (s < 0.2) continue; best.push([s - 0.10 * (o1 + o2) / 2 / Math.max(1, far) - 0.05 * Math.abs(o1 - o2) / slope, o1, o2, s, pol]); }
       best.sort((x, y) => y[0] - x[0]);
       if (!best.length || best[0][3] < 0.4) {
         const run = (p) => { let o = 0; while (o < 400 && inb(p[0] + nx * o, p[1] + ny * o)) o++; return o; }, e1 = run(a), e2 = run(b), lim = 0.12 * Math.max(W, Hh);
         if (Math.min(e1, e2) < lim && Math.max(e1, e2) < lim * 2) { const e = Math.abs(nx) > Math.abs(ny) ? [nx > 0 ? w : 0, null] : [null, ny > 0 ? h : 0];
           sides.push(e[0] !== null ? { p: [e[0], a[1]], r: [e[0], b[1]], s: 0.5, out: 1 } : { p: [a[0], e[1]], r: [b[0], e[1]], s: 0.5, out: 1 }); continue; }
-        if (!best.length) { const o = Math.min(far, Math.max(2, 0.04 * Math.min(W, Hh))); best.push([0, o, o, 0]); } }
-      best.sort((x, y) => y[0] - x[0]); const [, o1, o2, s] = best[0];
-      sides.push({ p: [a[0] + nx * o1, a[1] + ny * o1], r: [b[0] + nx * o2, b[1] + ny * o2], s });
+        if (!best.length) { const o = Math.min(far, Math.max(2, 0.04 * Math.min(W, Hh))); best.push([0, o, o, 0, 0]); } }
+      best.sort((x, y) => y[0] - x[0]); const [, o1, o2, s, pl] = best[0];
+      sides.push({ p: [a[0] + nx * o1, a[1] + ny * o1], r: [b[0] + nx * o2, b[1] + ny * o2], s, pl });
     }
     const X = (m, n) => { const x1 = m.p, x2 = m.r, x3 = n.p, x4 = n.r, dx = x2[0] - x1[0], dy = x2[1] - x1[1], ex = x4[0] - x3[0], ey = x4[1] - x3[1], det = dx * -ey + dy * ex; if (Math.abs(det) < 1e-6) return null; const t = ((x3[0] - x1[0]) * -ey + (x3[1] - x1[1]) * ex) / det; return [x1[0] + t * dx, x1[1] + t * dy]; };
     const out = [X(sides[3], sides[0]), X(sides[0], sides[1]), X(sides[1], sides[2]), X(sides[2], sides[3])]; if (out.some(p => !p || p[0] < -3 || p[1] < -3 || p[0] > w + 3 || p[1] > h + 3)) return null;
-    return { q: out, real: sides.filter(x => !x.out).map(x => x.s), out: sides.some(x => x.out), s: sides.map(x => x.s), lo: Math.min(...sides.map(x => x.s)), avg: sides.reduce((a, x) => a + x.s, 0) / 4 };
+    return { q: out, pol: sides.map(x => x.pl || 0), real: sides.filter(x => !x.out).map(x => x.s), out: sides.some(x => x.out), s: sides.map(x => x.s), lo: Math.min(...sides.map(x => x.s)), avg: sides.reduce((a, x) => a + x.s, 0) / 4 };
   }
   const inQuad = (q, x, y) => { let c = false; for (let i = 0, j = 3; i < 4; j = i++) { const a = q[i], b = q[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const quadMask = (q, w, h) => { const m = new Uint8Array(w * h); let n = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inQuad(q, x + .5, y + .5)) { m[y * w + x] = 1; n++; } return [m, n]; };
@@ -421,6 +428,10 @@ const AutoCap = (() => {
   function findPaper(G, G2) {
     const old = findPaper0(G); if (!G2) return old;
     let T = null, R = null; try { T = textQuad(G2); R = T && paperAround(G2, T); } catch (e) { return old; }
+    if (R && Math.min(...R.pol) < -0.4) try {   // 안이 어두운 변이 있음 → 그림자 띠를 뺀 글자로 다시 찾아, 더 종이답게(안이 밝게) 나왔을 때만 바꿈
+      const T1 = textQuad(G2, true), R1 = T1 && paperAround(G2, T1), sum = r => r.pol.reduce((a, v) => a + v, 0);
+      if (R1 && sum(R1) >= sum(R) + 0.5 && R1.avg >= R.avg - 0.05 && T1.P.length >= T.P.length * 0.8) { T = T1; R = R1; }
+    } catch (e) {}
     if (!R) return old;
     const strong = !R.out && R.lo >= 0.7 && R.avg >= 0.8, sure = !R.out && R.lo >= 0.5 && R.avg >= 0.62, weak = R.avg >= 0.5 && R.real.filter(x => x >= 0.4).length >= 3;   // weak: 한 변이 흐려도 나머지 세 변은 보임
     const sx = G.w / G2.w, sy = G.h / G2.h, q = R.q.map(p => [p[0] * sx, p[1] * sy]), [m, n] = quadMask(q, G.w, G.h); if (n < G.w * G.h * 0.04) return old;
