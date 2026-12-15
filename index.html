@@ -64,12 +64,15 @@ main{padding-bottom:calc(130px + env(safe-area-inset-bottom))!important}
 </header>
 <main>
   <div class="shoot">
-    <button type="button" id="btnCam" class="camBtn"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.2-1.8A1.5 1.5 0 0 1 10.55 3.5h2.9a1.5 1.5 0 0 1 1.25.7L15.9 6h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12.3" r="3.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span><span class="tx"><b data-i18n="shoot">촬영</b><small data-i18n="shootSub">자동으로 반듯하게</small></span><span class="go" aria-hidden="true">›</span></button><input id="cam" type="file" accept="image/*" capture="environment" hidden>
-    <label class="alt"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="9.5" r="1.7" fill="currentColor"/><path d="M4 17l5-5 3.5 3.5L15 13l5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></span><span data-i18n="lib">사진첩에서</span><input id="lib" type="file" accept="image/*" multiple></label>
+    <div id="dockSt"><p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p><div class="bar"><i id="pg"></i></div></div>
+    <div class="dk">
+      <button type="button" id="btnCam" class="m"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9A2.5 2.5 0 0 1 6 6.5h1.7l1.1-1.7a1.7 1.7 0 0 1 1.4-.8h3.6a1.7 1.7 0 0 1 1.4.8l1.1 1.7H18A2.5 2.5 0 0 1 20.5 9v8a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17z"/><circle cx="12" cy="12.8" r="3.5"/></svg><span data-i18n="shoot">촬영</span></button>
+      <label><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.8" cy="9.6" r="1.5"/><path d="m4 17 4.6-4.4 3.4 3.2 3.2-3 4.8 4.200"/></svg><span data-i18n="lib">사진첩</span><input id="lib" type="file" accept="image/*" multiple></label>
+      <button type="button" id="btnBox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8A2.5 2.5 0 0 1 6 5.5h3.2l2.3 2.3H18a2.5 2.5 0 0 1 2.5 2.5V16a2.5 2.5 0 0 1-2.500 2.500H6A2.5 2.5 0 0 1 3.5 16z"/></svg><span data-i18n="box">보관함</span></button>
+    </div>
+    <input id="cam" type="file" accept="image/*" capture="environment" hidden>
   </div>
   <label class="dictbtn" hidden data-i18n="dictBtn">PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)<input id="dictFile" type="file" accept=".json,application/json"></label>
-  <p class="status" id="st">처음 한 번은 인식 모델(약 20MB)을 내려받아요.</p>
-  <div class="bar"><i id="pg"></i></div>
 
 <style>
 .slip{background:var(--card);border-radius:6px 6px 0 0;margin-top:18px;padding:18px 18px 22px;position:relative;box-shadow:0 8px 24px light-dark(#00463c14,#0006)}
@@ -98,8 +101,9 @@ details.raw{margin-top:10px;font-size:13px;color:var(--mute)}
 details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
 .empty{color:var(--mute)}
 </style>
+  <div id="work" hidden><div class="wkh"><span>방금 찍은 영수증</span><button type="button" id="wkClose">닫기</button></div>
   <section class="batchk" id="batchKinds" hidden></section>
-  <section id="result"></section>
+  <section id="result"></section></div>
 <style>
 .dash{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 12px;margin-top:18px}
 .dtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -131,20 +135,21 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .dleg i.p{background:light-dark(#b9cfc6,#41564e)}
 .dnote{font-size:13px;color:var(--mute);text-align:center;margin:10px 0 2px}
 </style>
-  <section class="dash" id="dash" aria-label="이번 달 지출">
-    <div class="dtop"><button type="button" id="dPrev" aria-label="이전 달">‹</button><div class="dmon" id="dMon"></div><button type="button" id="dNext" aria-label="다음 달">›</button></div>
-    <div class="dtotal" id="dTotal">–</div>
-    <div class="dsave flat" id="dSave"></div>
-    <div class="dctl">
-      <div class="seg" id="dWho"><button type="button" data-w="all" class="on">우리집</button><button type="button" data-w="me">나만</button></div>
-      <div class="seg" id="dKind"><button type="button" data-k="전체" class="on">전체</button><button type="button" data-k="개인">개인</button><button type="button" data-k="법인">법인</button></div>
+  <section id="dash" aria-label="이번 달 지출">
+    <div class="hero">
+      <div class="mo"><button type="button" id="dPrev" aria-label="이전 달"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><span id="dMon"></span><button type="button" id="dNext" aria-label="다음 달"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>
+      <div class="lab" id="dLab">이번 달 총 지출</div>
+      <div class="big" id="dTotal">–</div>
+      <div class="pl" id="dSave">불러오는 중…</div>
     </div>
-    <h4>카테고리별 <small id="dCatSub"></small></h4><div id="dCats"></div>
-    <h4>카드별</h4><div id="dCards"></div>
-    <div class="dleg"><span><i></i><b id="dLegA">이번 달</b></span><span><i class="p"></i><b id="dLegB">지난달</b></span></div>
+    <div class="cd cmp">
+      <div class="ln"><span id="dLegA">이번 달</span><div><i id="dBarA" style="width:0"></i></div><em id="dValA">–</em></div>
+      <div class="ln p"><span id="dLegB">지난달</span><div><i id="dBarB" style="width:0"></i></div><em id="dValB">–</em></div>
+      <div class="nt" id="dSame" hidden><span id="dSameL"></span><b id="dSameV"></b></div>
+    </div>
+    <div class="two" id="dTwo" hidden><div class="cd a" id="dUp"></div><div class="cd b" id="dDown"></div></div>
     <p class="dnote" id="dNote" hidden></p>
   </section>
-
 <style>
 .hist h3{font-size:16px;margin:28px 2px 8px;display:flex;justify-content:space-between;align-items:baseline}
 .hist h3 small{font-weight:400;color:var(--mute);font-size:13px}
@@ -205,11 +210,15 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 .bx-r .t{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bx-r .m{grid-column:1/-1;font-size:12px;color:var(--mute)}
 </style>
-  <button type="button" class="boxbtn" id="btnBox"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><b>영수증함</b><small>월별 폴더로 찍은 영수증 보기</small></span><span class="go" aria-hidden="true">›</span></button>
   <section class="hist" id="histSec" hidden><h3><span>저장 대기</span> <small id="qinfo"></small></h3><div id="hist"></div></section>
   <dialog id="boxDlg">
-    <div class="bx-top"><button type="button" id="bxBack">‹ 뒤로</button><h2 id="bxTitle">영수증함</h2><button type="button" id="bxClose">닫기</button></div>
-    <div class="bx-body" id="bxBody"></div>
+    <div class="bx-top"><button type="button" id="bxClose" aria-label="뒤로"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h2 data-i18n="box">보관함</h2></div>
+    <div class="bx-body">
+      <div class="my"><button type="button" id="bxPrev" aria-label="이전 달"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div><b id="bxMon"></b><small id="bxSum"></small></div><button type="button" id="bxNext" aria-label="다음 달"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>
+      <div class="tb" id="bxTabs"><button type="button" data-t="list" class="on">영수증 내역</button><button type="button" data-t="cat">카테고리별</button><button type="button" data-t="card">카드별</button></div>
+      <div class="ch"><div id="dWho"><button type="button" data-w="all" class="on">우리집</button><button type="button" data-w="me">나만</button></div><div id="dKind"><button type="button" data-k="전체" class="on">전체</button><button type="button" data-k="개인">개인</button><button type="button" data-k="법인">법인</button></div></div>
+      <div id="bxBody"></div>
+    </div>
   </dialog>
 
 <style>
@@ -281,33 +290,32 @@ body.locked main,body.locked header .who{visibility:hidden}
 .note{background:var(--amber);border-radius:12px;padding:12px 14px;font-size:14px;text-align:left;margin-top:12px}
 .note:empty{display:none}
 </style>
-  <dialog id="sbDlg">
+  <dialog id="sbDlg" data-view="start">
+    <div id="sbHero" aria-hidden="true"><strong>씀씀이</strong><p>찍으면 바로 정리되는 가계부</p>
+      <div class="demo"><div class="rcp"><b>동네 마트</b><small>12월 14일 · 장보기</small><div><span>우유</span><span>3,000</span></div><div><span>과일</span><span>19,000</span></div><div><span>고기</span><span>30,000</span></div><div class="s"><span>합계</span><span>52,000원</span></div></div>
+        <div class="fl" style="left:6px;top:92px"><i></i>장보기</div><div class="fl y" style="right:2px;top:14px">▼ 75,000원 덜 썼어요</div></div></div>
     <div class="welcome">
+      <button type="button" id="sbBack" aria-label="뒤로"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
       <img src="icon-192.png" alt="">
       <h2 id="sbTitle" tabindex="-1" autofocus>씀씀이</h2>
       <p class="sub" id="sbSub">찍으면 바로 정리되는 가계부·경비 앱</p>
       <div id="sbForm">
-        <ul class="perks">
-          <li><b>1</b><span>영수증을 찍는 즉시 안전하게 저장돼요</span></li>
-          <li><b>2</b><span>카드 결제 문자와 자동으로 짝지어 줘요</span></li>
-          <li><b>3</b><span>가족과 함께, 개인·법인 카드를 나눠 볼 수 있어요</span></li>
-        </ul>
+        <div id="sbStart">
         <div class="sso">
           <button id="sbKakao" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#000" d="M12 3C6.48 3 2 6.54 2 10.9c0 2.82 1.87 5.3 4.69 6.7-.15.53-.98 3.4-1.01 3.62 0 0-.02.17.09.23.11.07.24.02.24.02.32-.05 3.7-2.43 4.29-2.85.55.08 1.12.12 1.7.12 5.52 0 10-3.54 10-7.9S17.52 3 12 3z"/></svg>카카오로 시작하기</button>
           <button id="sbGoogle" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Google로 시작하기</button>
+          <button id="sbMailBtn" type="button">이메일로 시작하기</button>
         </div>
-        <details class="emailBox">
-          <summary>이메일로 시작하기</summary>
+        <p class="fine">사진은 PC로 옮겨지면 서버에서 바로 지워져요.<br>카드번호는 앞·끝 일부만 남아요.</p>
+        </div>
+        <div id="sbMailV">
           <label for="sbEmail">이메일</label>
-          <input id="sbEmail" type="email" autocomplete="username" inputmode="email">
-          <label for="sbPw">비밀번호 (8자 이상)</label>
-          <input id="sbPw" type="password" autocomplete="current-password">
-          <div class="acts">
-            <button class="pri" id="sbIn" type="button">로그인</button>
-            <button id="sbUp" type="button">새로 가입</button>
-          </div>
-        </details>
-        <p class="fine">사진은 PC로 옮겨지면 서버에서 바로 지워져요. 카드번호는 앞·끝 일부만 남아요.</p>
+          <input id="sbEmail" type="email" autocomplete="username" inputmode="email" placeholder="name@example.com">
+          <label for="sbPw">비밀번호</label>
+          <div class="pwr"><input id="sbPw" type="password" autocomplete="current-password" placeholder="8자 이상"><button type="button" id="sbEye" aria-label="비밀번호 보기" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.8"/></svg></button></div>
+          <button id="sbIn" type="button">로그인</button>
+          <button id="sbUp" type="button">새로 가입</button>
+        </div>
       </div>
       <div id="sbJoin" hidden>
         <label class="jl">이름(별명)<input id="jName" maxlength="20" autocomplete="nickname"></label>
@@ -325,6 +333,132 @@ body.locked main,body.locked header .who{visibility:hidden}
       <button class="skip" id="sbClose" type="button">나중에 할게요</button>
     </div>
   </dialog>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<style>
+/* ===== 새 화면 (메인 · 보관함 · 로그인) ===== */
+:root{--g2:#00523f;--up:light-dark(#c53d22,#ff9a86);--dn:light-dark(#0b7358,#7fd3b4);--soft:light-dark(#eaf4ef,#1f322b);--barA:linear-gradient(90deg,#0f7a64,#2fa47f);--barB:light-dark(#b4c8be,#4a6057);--track:light-dark(#eaf0ec,#24332d);--sh:0 10px 28px -14px light-dark(#0c352a3d,#000a),0 1px 3px light-dark(#0c352a12,#0006)}
+body{font-family:"Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;letter-spacing:-.015em;overflow-x:clip}
+header{background:var(--g2);padding:calc(12px + env(safe-area-inset-top)) max(20px,calc(50vw - 260px)) 10px}
+header h1{font-weight:800}
+header #who{display:none}
+header button{border:0;background:#ffffff1f;border-radius:18px;font-weight:600}
+main{padding-top:0}
+main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
+.hero{margin:-1px calc(50% - 50vw) 0;padding:14px calc(50vw - 50% + 8px) 64px;color:#fff;background:linear-gradient(180deg,#00523f,#003c33)}
+.hero .mo{display:flex;align-items:center;gap:2px;margin-left:-12px;font-size:15px;font-weight:600;color:#c4e3d7}
+.hero .mo button{min-height:44px;width:40px;padding:0;border:0;background:transparent;color:inherit;display:grid;place-items:center}
+.hero .mo button:disabled{opacity:.3}
+.hero .lab{font-size:17px;font-weight:600;margin-top:4px}
+.hero .big{font-size:clamp(34px,13.2vw,52px);line-height:1.16;font-weight:800;letter-spacing:-.045em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hero .big.long{font-size:clamp(26px,9.6vw,40px)}
+.hero .big small{font-size:.58em;font-weight:700;margin-left:3px;letter-spacing:0}
+.pl{display:inline-block;margin-top:12px;border-radius:20px;padding:8px 14px;font-size:15px;font-weight:700;background:#ffffff1f;color:#e3f1ea;word-break:keep-all}
+.pl.good{background:#d8f3a9;color:#1e4a14}.pl.bad{background:#ffe0d8;color:#97270f}
+.cd{background:var(--card);border-radius:24px;box-shadow:var(--sh)}
+.cmp{position:relative;margin-top:-44px;padding:20px 20px 18px}
+.ln{display:grid;grid-template-columns:3.9em minmax(0,1fr) auto;gap:12px;align-items:center;font-size:15px;font-weight:600}
+.ln+.ln{margin-top:13px}.ln span{color:var(--mute)}
+.ln em{font-style:normal;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ln div{height:12px;border-radius:6px;background:var(--track);overflow:hidden}
+.ln i,.bx i{display:block;height:100%;border-radius:6px;background:var(--barA)}
+.ln.p i,.bx.p i{background:var(--barB)}.ln.p em{color:var(--mute)}
+.nt{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:10px}
+.nt b{color:var(--ink);font-weight:600;white-space:nowrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.two .cd{padding:16px}
+.tg{font-size:clamp(12px,3.7vw,14px);font-weight:700;white-space:nowrap}
+.a .tg,.a .am{color:var(--up)}.b .tg,.b .am{color:var(--dn)}
+.it{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:16px;font-weight:700;line-height:1.3;word-break:keep-all}
+.it>div:last-child{flex:1}
+.it small{display:block;font-size:13px;font-weight:500;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;flex:none;background:var(--soft);color:light-dark(#00664f,#9fdcc4)}
+.ci svg{width:22px;height:22px}
+.a .ci{background:light-dark(#ffece7,#3a1f19);color:var(--up)}.b .ci{background:light-dark(#e2f5ec,#1b352b);color:var(--dn)}
+.am{font-size:clamp(17px,5.6vw,23px);font-weight:800;margin-top:12px;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.non{font-size:14px;color:var(--mute);margin-top:12px;word-break:keep-all}
+/* 아래 버튼 3개 + 읽는 중 표시 */
+.shoot{display:block;max-width:none;padding:14px max(16px,calc(50vw - 264px)) calc(14px + env(safe-area-inset-bottom));background:var(--card);border-radius:28px 28px 0 0;box-shadow:0 -8px 30px -12px light-dark(#0c352a2e,#000a)}
+.dk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.dk button,.dk label{display:grid;place-content:center;justify-items:center;gap:6px;min-height:92px;padding:0 6px;border:0;border-radius:24px;background:light-dark(#f0f5f2,#1f2d28);color:var(--ink);font-size:16px;font-weight:700;line-height:1.2;text-align:center;cursor:pointer}
+.dk svg{width:32px;height:32px;color:light-dark(#00523f,#9fdcc4)}
+.dk .m{background:linear-gradient(150deg,#0f7a64,#003c33);color:#fff;box-shadow:0 10px 20px -8px #00523fa0}.dk .m svg{color:#fff}
+.dk button:active,.dk label:active{transform:scale(.97)}
+#dockSt{margin:0 4px 10px}#dockSt.idle{display:none}
+#dockSt .status{margin:0;font-size:14px;font-weight:600}#dockSt .bar{margin:6px 0 0;height:5px}
+/* 방금 찍은 영수증 */
+#work{padding-top:14px;margin-bottom:24px}
+.wkh{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:700}
+.wkh button{min-height:40px;border-radius:20px;font-size:14px;font-weight:600}
+#work .slip{margin-top:10px}
+/* 보관함 */
+#boxDlg{color:var(--ink)}
+.bx-top{display:grid;grid-template-columns:48px 1fr 48px;background:linear-gradient(120deg,#003c33,#00604c);padding:calc(10px + env(safe-area-inset-top)) 8px 12px}
+.bx-top button{display:grid;place-items:center;padding:0;min-height:44px}
+.my{display:flex;justify-content:space-between;align-items:center;text-align:center}
+.my button{min-height:44px;width:44px;padding:0;border:0;background:transparent;color:var(--mute);display:grid;place-items:center}
+.my button:disabled{opacity:.3}
+.my b{display:block;font-size:20px;font-weight:800;line-height:1.3}.my small{font-size:14px;font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums}
+.tb{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px;background:light-dark(#e4ece7,#1a2722);border-radius:15px;padding:4px}
+.tb button{min-height:42px;padding:0;border:0;border-radius:12px;background:transparent;font-size:15px;font-weight:600;color:var(--mute)}
+.tb .on{background:var(--card);color:light-dark(#00523f,#bfe9d8);font-weight:700;box-shadow:0 2px 6px #0c352a1f}
+.ch{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ch>div{display:flex;gap:6px}
+.ch button{min-height:38px;padding:0 13px;border-radius:19px;font-size:14px;font-weight:600;color:var(--mute)}
+.ch .on{background:#00523f;border-color:#00523f;color:#fff}
+.dy{display:flex;justify-content:space-between;margin:17px 6px 8px;font-size:14px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.gp{padding:3px 16px;border-radius:20px}
+.rw{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 0;font-size:16px;font-weight:600}
+.rw+.rw,.cr+.cr{border-top:1px solid var(--line)}
+.rw div:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rw small{display:block;font-size:13px;font-weight:500;color:var(--mute);overflow:hidden;text-overflow:ellipsis}
+.rw>b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.sm{display:grid;grid-template-columns:auto auto 1fr;gap:16px;align-items:center;margin-top:13px;padding:13px 16px;border-radius:20px}
+.sm small{display:block;font-size:13px;font-weight:500;color:var(--mute);white-space:nowrap}.sm b{font-size:clamp(14px,4.3vw,17px);font-variant-numeric:tabular-nums;white-space:nowrap}.sm .p{color:var(--mute)}
+.dl{justify-self:end;border-radius:14px;padding:6px 9px;font-size:clamp(12px,3.6vw,14px);font-weight:700;white-space:nowrap;background:var(--soft);color:var(--mute)}
+.dl.dw{background:#d8f3a9;color:#1e4a14}.dl.up{background:#ffe0d8;color:#97270f}
+.lg{display:flex;gap:14px;justify-content:flex-end;margin:10px 6px 7px;font-size:13px;font-weight:500;color:var(--mute)}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:3px;background:#17886a;margin-right:5px}.lg i.p{background:var(--barB)}
+.cr{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:center;padding:10px 0}
+.cr>div:last-child{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:center}
+.t1{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:15.5px;font-weight:700}
+.t1 em{font-style:normal;font-size:14.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.t1 .up{color:var(--up)}.t1 .dw{color:var(--dn)}.t1 .same{color:var(--mute);font-weight:500}
+.bx{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.cr u{text-decoration:none;text-align:right;min-width:5.6em;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.cr u.p{font-weight:500;color:var(--mute)}
+.t1 .up,.dl.up{margin-top:0}
+/* 로그인 */
+#sbHero,#sbMailV,#sbBack{display:none}
+#sbTitle{white-space:pre-line;letter-spacing:-.035em}
+#sbDlg.gate[data-view=start],#sbDlg.gate[data-view=mail]{padding:0;background:var(--card)}
+#sbDlg.gate[data-view=start]{flex-direction:column;align-items:stretch;justify-content:flex-start}
+#sbDlg[data-view=start] .welcome>img,#sbDlg[data-view=start] #sbSub,#sbDlg[data-view=mail] .welcome>img,#sbDlg[data-view=mail] #sbStart{display:none}
+#sbDlg.gate[data-view=start] #sbHero{display:block;position:relative;flex:1 1 440px;min-height:300px;max-height:560px;overflow:hidden;color:#fff;text-align:center;padding-top:calc(34px + env(safe-area-inset-top));background:radial-gradient(120% 80% at 85% 0,#12846c 0,#00523f 50%,#003c33 100%)}
+#sbHero strong{display:block;font-size:38px;line-height:1.25;font-weight:800;letter-spacing:-.04em}
+#sbHero p{margin:2px 0 0;font-size:17px;font-weight:500;color:#cfe9de}
+.demo{position:relative;width:min(360px,100%);margin:26px auto 0;height:340px}
+.rcp{position:absolute;left:50%;top:0;width:214px;margin-left:-107px;height:420px;background:#fff;color:#10201a;border-radius:14px 14px 0 0;padding:20px;text-align:left;box-shadow:0 24px 44px -12px #00201a99;transform:rotate(-3deg)}
+.rcp b{display:block;font-size:17px;font-weight:800}.rcp small{display:block;font-size:13px;color:#5b6b64;margin-bottom:10px}
+.rcp div{display:flex;justify-content:space-between;font-size:14px;padding:6px 0;border-top:1px dashed #d5dfd9;font-weight:500}
+.rcp div.s{border-top:2px solid #10201a;font-size:18px;font-weight:800}
+.fl{position:absolute;background:#fff;color:#10201a;border-radius:18px;padding:8px 14px;font-size:14.5px;font-weight:700;box-shadow:0 14px 28px -10px #00201aa0}
+.fl i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2fa47f;margin-right:7px}.fl.y{background:#d8f3a9;color:#1e4a14}
+#sbDlg.gate[data-view=start] .welcome{position:relative;flex:none;max-width:none;margin-top:-30px;background:var(--card);border-radius:32px 32px 0 0;padding:26px max(22px,calc(50vw - 200px)) calc(22px + env(safe-area-inset-bottom))}
+#sbDlg[data-view=start] #sbTitle{font-size:23px;line-height:1.35;font-weight:800;margin-bottom:18px}
+.sso button{min-height:56px;border-radius:17px;font-size:17px}
+.sso #sbMailBtn{min-height:46px;border:0;background:transparent;color:light-dark(#00523f,#9fdcc4);font-size:16px;font-weight:600}
+#sbDlg.gate[data-view=mail]{align-items:flex-start}
+#sbDlg.gate[data-view=mail] .welcome{text-align:left;padding:calc(16px + env(safe-area-inset-top)) 22px 24px}
+#sbDlg[data-view=mail] #sbBack{display:grid;place-items:center;width:44px;padding:0;border:0;background:transparent;margin:0 0 14px -10px}
+#sbDlg[data-view=mail] #sbMailV{display:block}
+#sbDlg[data-view=mail] #sbTitle{font-size:29px;line-height:1.3;font-weight:800}
+#sbMailV label{font-weight:600;color:var(--mute);margin:18px 0 7px}
+#sbMailV input{min-height:56px;border-radius:16px;border:2px solid transparent;background:light-dark(#f0f5f2,#0f1a16);font-size:17px;padding:0 15px}
+#sbMailV input:focus{outline:0;border-color:light-dark(#00664f,#7fd3b4);background:var(--card)}
+.pwr{position:relative}.pwr input{padding-right:56px!important}
+#sbEye{position:absolute;right:4px;top:4px;width:48px;padding:0;border:0;background:transparent;color:var(--mute);display:grid;place-items:center}#sbEye.on{color:light-dark(#00664f,#7fd3b4)}
+#sbIn,#sbUp{display:block;width:100%;min-height:56px;border:0;border-radius:17px;font-size:17px;font-weight:700}
+#sbIn{margin-top:26px;background:linear-gradient(120deg,#0f7a64,#00463a);color:#fff}#sbUp{margin-top:10px;background:var(--soft);color:light-dark(#00523f,#bfe9d8)}
+</style>
   <dialog id="langDlg">
     <h2 data-i18n="pickLang">언어를 골라 주세요</h2>
     <div class="langs" id="langList"></div>
@@ -336,18 +470,18 @@ body.locked main,body.locked header .who{visibility:hidden}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
-<script src="i18n.js?v=par1"></script>
+<script src="i18n.js?v=h1"></script>
 <script src="parser.js?v=nb6"></script>
 <script src="addrdb.js?v=a2"></script>
 <script src="judge.js?v=j2"></script>
 <script src="foreign.js?v=jp7"></script>
-<script src="categories.js?v=card1"></script>
+<script src="categories.js?v=ins1"></script>
 <script src="photofix.js?v=warp1"></script>
 <script src="autocap.js?v=ac5"></script>
 <script src="ocr.js?v=sl1"></script>
 <script src="ocrpool.js?v=w3"></script>
 <script src="linemodel.js?v=fix2"></script>
 <script src="sb.js?v=up1"></script>
-<script src="app.js?v=sl1"></script>
+<script src="app.js?v=h1"></script>
 </body>
 </html>

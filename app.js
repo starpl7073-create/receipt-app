@@ -202,68 +202,91 @@ async function dashRows(ym) {
   }
   return { rows: hist().filter(h => h.date && h.date >= from && h.date <= to), local: true };
 }
-function dashSum(rows, ym, upto) {
-  const by = { cat: {}, card: {} }; let tot = 0, n = 0;
+const catOf = r => r.cat || (r.cats && Object.keys(r.cats)[0]) || CAT.storeCategory(r.store || '')[0] || '기타';
+const dashPass = (r, who, kind) => (kind === '전체' || (r.kind || '미분류') === kind) && !(who === 'me' && dMe && r.owner && r.owner !== dMe.user_id);
+function dashSum(rows, ym, upto, who = 'all', kind = '전체') {
+  const out = { cat: {}, card: {}, cnt: {}, top: {}, tot: 0, n: 0 };
   for (const r of rows) {
-    if (!r.date || r.date.slice(0, 7) !== ym || +r.date.slice(8, 10) > upto || !r.total) continue;
-    if (dKind !== '전체' && (r.kind || '미분류') !== dKind) continue;
-    if (dWho === 'me' && dMe && r.owner && r.owner !== dMe.user_id) continue;
+    if (!r.date || r.date.slice(0, 7) !== ym || +r.date.slice(8, 10) > upto || !r.total || !dashPass(r, who, kind)) continue;
     const v = I18N.convert(r.total, r.cur || 'KRW'); if (v == null) continue;
-    const c = r.cat || (r.cats && Object.keys(r.cats)[0]) || CAT.storeCategory(r.store || '')[0] || '기타';
-    const k = r.card || '카드 모름';
-    by.cat[c] = (by.cat[c] || 0) + v; by.card[k] = (by.card[k] || 0) + v; tot += v; n++;
+    const c = catOf(r), k = r.card || '카드 모름';
+    out.cat[c] = (out.cat[c] || 0) + v; out.card[k] = (out.card[k] || 0) + v; out.cnt[c] = (out.cnt[c] || 0) + 1;
+    if (!out.top[c] || v > out.top[c].v) out.top[c] = { v, store: r.store || '' };
+    out.tot += v; out.n++;
   }
-  return { tot, n, ...by };
+  return out;
 }
-function dashRows2(a, b) {
-  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (a[y] || 0) - (a[x] || 0) || (b[y] || 0) - (b[x] || 0));
-  const max = Math.max(1, ...keys.map(k => Math.max(a[k] || 0, b[k] || 0)));
-  const m = v => esc(I18N.money(v, I18N.cur));
-  return keys.length ? keys.map(k => {
-    const x = a[k] || 0, y = b[k] || 0, d = x - y;
-    const dc = Math.abs(d) < 1 ? 'same' : d > 0 ? 'up' : 'down';
-    const dt = dc === 'same' ? '변화 없음' : (d > 0 ? '▲ ' : '▼ ') + m(Math.abs(d));
-    return `<div class="crow"><span class="n">${esc(I18N.catName(k))}</span><span class="b"><i style="width:${Math.round(100 * x / max)}%"></i></span><span class="v">${m(x)}</span>
-      <span class="b p"><i style="width:${Math.round(100 * y / max)}%"></i></span><span class="d ${dc}">${dt}</span></div>`;
-  }).join('') : '<p class="empty">아직 기록이 없어요.</p>';
+// 이번 달은 오늘까지, 지난달은 같은 날짜까지만 비교. 지나간 달은 한 달 전체끼리
+function span(ym) {
+  const isNow = ym === nowYm(), prev = shiftYm(ym, -1), day = isNow ? new Date().getDate() : lastDay(ym);
+  return { isNow, prev, day, upPrev: isNow ? Math.min(day, lastDay(prev)) : lastDay(prev) };
+}
+const ml = ym => +ym.slice(5, 7) + '월';
+const mny = v => esc(I18N.money(v, I18N.cur));
+const svgI = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICONS = {
+  '식비': '<path d="M7 4v7M4.5 4v4.5a2.5 2.5 0 0 0 5 0V4M7 11v9M16.5 20v-7M16.5 13c-2 0-2.5-2-2.5-4.500S15 4 16.500 4z"/>',
+  '카페·간식': '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10.500h1.500a2.300 2.300 0 0 1 0 4.600H16M8.500 3.500v2M12 3.500v2"/>',
+  '장보기': '<path d="M3.500 5h2l2 10.500h9.500l2-7.500H6.500"/><circle cx="9" cy="19" r="1.300"/><circle cx="16" cy="19" r="1.300"/>',
+  '생활용품': '<path d="M4 10h16l-1.500 9h-13zM8 10l2.500-5.500M16 10l-2.500-5.500M9.500 13v3M14.500 13v3"/>',
+  '교통·차량': '<path d="M4.500 16v-4l2-5h11l2 5v4zM4.500 12h15M6.500 16v2.500M17.500 16v2.500"/>',
+  '주거·통신': '<path d="M4 11.500 12 5l8 6.500M6 10v9h12v-9M10 19v-5h4v5"/>',
+  '의료·건강': '<rect x="3.500" y="8.500" width="17" height="7" rx="3.500"/><path d="M12 8.500v7"/>',
+  '쇼핑': '<path d="M5.500 8.500h13l1 11h-15zM9 8.500V7a3 3 0 0 1 6 0v1.500"/>',
+  '문화·여가': '<path d="M4 7h16v3.500a1.500 1.500 0 0 0 0 3V17H4v-3.500a1.500 1.500 0 0 0 0-3zM14 7v10"/>',
+  '교육·도서': '<path d="M12 7c-2-1.500-4.500-2-8-2v12.500c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V5c-3.500 0-6 .5-8 2zM12 7v12.500"/>',
+  '경조사·선물': '<path d="M4.500 9h15v3.500h-15zM6 12.500V19h12v-6.500M12 9v10M12 9c-4 0-5-4.500-2.500-4.500C11.500 4.500 12 9 12 9zM12 9c4 0 5-4.500 2.500-4.500C12.500 4.500 12 9 12 9z"/>',
+  '우편·배송': '<rect x="3.500" y="6" width="17" height="12.500" rx="2"/><path d="m4 7.500 8 6 8-6"/>',
+  '보험': '<path d="M12 3.500 5 6v5.500c0 4.300 2.900 7.500 7 9 4.100-1.500 7-4.700 7-9V6z"/><path d="m9 12 2.200 2.200L15.200 10"/>',
+  '기타': '<circle cx="6" cy="12" r="1.200"/><circle cx="12" cy="12" r="1.200"/><circle cx="18" cy="12" r="1.200"/>',
+  card: '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M3.500 10h17M7 15h3"/>',
+};
+const ico = k => `<div class="ci">${svgI(ICONS[k] || ICONS['기타'])}</div>`;
+function moverHtml(up, A, B, s) {
+  let best = null;
+  for (const k of new Set([...Object.keys(A.cat), ...Object.keys(B.cat)])) {
+    const d = ((A.cat[k] || 0) - (B.cat[k] || 0)) * (up ? 1 : -1);
+    if (d >= 1 && (!best || d > best.d)) best = { k, d };
+  }
+  const head = `<div class="tg">${up ? '▲ 가장 많이 늘었어요' : '▼ 가장 많이 줄었어요'}</div>`;
+  if (!best) return head + `<div class="non">${up ? '늘어난 곳이 없어요' : '줄어든 곳이 없어요'}</div>`;
+  const { k, d } = best, a = A.cnt[k] || 0, b = B.cnt[k] || 0;
+  const why = up ? (A.top[k] && A.top[k].store) || `${b}번에서 ${a}번으로` : !a ? (s.isNow ? '이번 달엔 아직 없어요' : `${ml(dMonth)}엔 없어요`) : a !== b ? `${b}번에서 ${a}번으로` : `횟수는 ${a}번 그대로`;
+  return head + `<div class="it">${ico(k)}<div>${esc(I18N.catName(k))}<small>${esc(why)}</small></div></div><div class="am">${up ? '+' : '−'}${mny(d)}</div>`;
 }
 async function drawDash() {
-  const cur = nowYm(), isNow = dMonth === cur, prev = shiftYm(dMonth, -1);
-  const day = isNow ? new Date().getDate() : lastDay(dMonth);
-  const upPrev = isNow ? Math.min(day, lastDay(prev)) : lastDay(prev);
-  const ml = ym => +ym.slice(5, 7) + '월';
-  $('dMon').textContent = (isNow ? '이번 달 ' : '') + I18N.monthLabel(dMonth) + (isNow ? ` 1~${day}일` : '');
+  const ym = dMonth, s = span(ym), { isNow, prev, day, upPrev } = s;
+  $('dMon').textContent = isNow ? `${ml(ym)} 1일 ~ ${day}일` : I18N.monthLabel(ym);
+  $('dLab').textContent = isNow ? '이번 달 총 지출' : `${ml(ym)} 총 지출`;
   $('dNext').disabled = isNow;
-  $('dLegA').textContent = ml(dMonth); $('dLegB').textContent = ml(prev) + (isNow ? ` 1~${upPrev}일` : '');
-  $('dCatSub').textContent = isNow ? `지난달 같은 기간(1~${upPrev}일)과 비교` : `${ml(prev)}과 비교`;
-  document.querySelectorAll('#dWho button').forEach(b => b.classList.toggle('on', b.dataset.w === dWho));
-  document.querySelectorAll('#dKind button').forEach(b => b.classList.toggle('on', b.dataset.k === dKind));
-  $('dWho').hidden = !SB.signedIn();
-  const { rows, err, local } = await dashRows(dMonth);
-  const A = dashSum(rows, dMonth, day), B = dashSum(rows, prev, upPrev), Bfull = dashSum(rows, prev, 31);
-  $('dTotal').textContent = I18N.money(A.tot, I18N.cur);
-  const d = A.tot - B.tot, pct = B.tot ? Math.round(100 * Math.abs(d) / B.tot) : 0;
-  const sv = $('dSave');
-  const full = isNow ? `<small>${ml(prev)} 전체 ${esc(I18N.money(Bfull.tot, I18N.cur))} · 영수증 ${A.n}장</small>` : `<small>영수증 ${A.n}장</small>`;
-  if (!B.tot && !A.tot) { sv.className = 'dsave flat'; sv.innerHTML = '영수증을 찍으면 여기에 정리돼요'; }
-  else if (!B.tot) { sv.className = 'dsave flat'; sv.innerHTML = `지난달 기록이 없어 비교할 수 없어요${full}`; }
-  else if (d <= 0) { sv.className = 'dsave good'; sv.innerHTML = `${isNow ? '지난달 이맘때보다' : ml(prev) + '보다'} ${esc(I18N.money(-d, I18N.cur))} 아꼈어요 (▼${pct}%)${full}`; }
-  else { sv.className = 'dsave bad'; sv.innerHTML = `${isNow ? '지난달 이맘때보다' : ml(prev) + '보다'} ${esc(I18N.money(d, I18N.cur))} 더 썼어요 (▲${pct}%)${full}`; }
-  $('dCats').innerHTML = dashRows2(A.cat, B.cat);
-  $('dCards').innerHTML = dashRows2(A.card, B.card);
+  $('dLegA').textContent = isNow ? '이번 달' : ml(ym); $('dLegB').textContent = isNow ? '지난달' : ml(prev);
+  const { rows, err, local } = await dashRows(ym);
+  if (ym !== dMonth) return;   // 그사이 다른 달로 넘겼으면 버림
+  const A = dashSum(rows, ym, day), B = dashSum(rows, prev, upPrev), F = dashSum(rows, prev, 31);
+  const txt = I18N.money(A.tot, I18N.cur);
+  $('dTotal').innerHTML = esc(txt).replace(/원$/, '<small>원</small>'); $('dTotal').classList.toggle('long', txt.length > 9);
+  const d = A.tot - B.tot, than = isNow ? '지난달 이맘때보다' : ml(prev) + '보다', sv = $('dSave');
+  if (!A.tot && !B.tot) { sv.className = 'pl'; sv.textContent = '영수증을 찍으면 여기에 정리돼요'; }
+  else if (!B.tot) { sv.className = 'pl'; sv.textContent = `${isNow ? '지난달 이맘때' : ml(prev)} 기록이 없어 비교할 수 없어요`; }
+  else if (Math.abs(d) < 1) { sv.className = 'pl good'; sv.textContent = `${isNow ? '지난달 이맘때와' : ml(prev) + '과'} 똑같이 썼어요`; }
+  else { sv.className = 'pl ' + (d < 0 ? 'good' : 'bad'); sv.textContent = `${than} ${I18N.money(Math.abs(d), I18N.cur)} ${d < 0 ? '덜' : '더'} 썼어요`; }
+  const max = Math.max(1, A.tot, F.tot);
+  $('dBarA').style.width = 100 * A.tot / max + '%'; $('dBarB').style.width = 100 * F.tot / max + '%';
+  $('dValA').textContent = txt; $('dValB').textContent = I18N.money(F.tot, I18N.cur);
+  $('dSame').hidden = !isNow; $('dSameL').textContent = `지난달 1일 ~ ${upPrev}일까지는`; $('dSameV').textContent = I18N.money(B.tot, I18N.cur);
+  $('dTwo').hidden = !B.tot;
+  $('dUp').innerHTML = moverHtml(true, A, B, s); $('dDown').innerHTML = moverHtml(false, A, B, s);
   const note = err ? '불러오기 실패: ' + err : local ? '로그인 전이라 이 폰에서 찍은 영수증만 보여요.' : '';
   $('dNote').hidden = !note; $('dNote').textContent = note;
 }
 $('dPrev').addEventListener('click', () => { dMonth = shiftYm(dMonth, -1); drawDash(); });
 $('dNext').addEventListener('click', () => { if (dMonth < nowYm()) { dMonth = shiftYm(dMonth, 1); drawDash(); } });
-$('dWho').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dWho = b.dataset.w; drawDash(); } });
-$('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawDash(); } });
 function histRow(h) {
   return `<div class="row"><span class="s">${esc(h.store || T('noStore'))}</span><span class="t">${moneyHtml(h.total, h.cur)}</span>
     <span class="m">${esc(h.date || T('noDate'))} · ${esc(h.cat ? I18N.catName(h.cat) : T('noCat'))}${h.card ? ' · ' + esc(h.card) : ''} · ${esc(upLabel(h.up))}${h.err ? ' · ' + esc(h.err) : ''}</span>
     <button type="button" class="send" data-id="${esc(h.id)}">${SB.signedIn() ? '다시 저장' : ready[h.id] ? T('sendNow') : T('send')}</button></div>`;
 }
-// 홈에는 아직 저장 안 된 것만. 찍은 영수증 전체는 '영수증함'(월별 폴더)에서
+// 홈에는 아직 저장 안 된 것만. 찍은 영수증 전체는 '보관함'에서
 function drawHist() {
   drawStats();
   const w = hist().filter(h => isWaiting(h.up));
@@ -271,47 +294,74 @@ function drawHist() {
   $('hist').innerHTML = w.map(histRow).join('');
 }
 
-// ===== 영수증함: 월 폴더 → 그 달 영수증 =====
-let bxMonth = null;
-async function boxRows() {
-  const to = new Date(), from = new Date(to.getFullYear() - 1, to.getMonth(), 1);
-  const f = ymOf(from) + '-01', t = ymOf(to) + '-31';
-  let rows = [];
-  if (SB.signedIn()) {
-    try { rows = (await SB.list(f, '9999-12-31')).map(r => ({ id: r.client_id, date: r.date, total: r.total, cur: r.currency, cat: r.category, store: r.store, card: r.card_company ? r.card_company + (r.card_last4 ? ' ' + r.card_last4 : '') : '', kind: r.card_kind })); }
-    catch (e) { $('bxBody').innerHTML = `<p class="empty">불러오기 실패: ${esc(e.message)}</p>`; return null; }
-  }
-  const have = new Set(rows.map(r => r.id));
-  return rows.concat(hist().filter(h => !have.has(h.id))).filter(r => r.total);
+// ===== 보관함: 달마다 영수증 내역 / 카테고리별 / 카드별 (지난달과 비교) =====
+let bxMonth = nowYm(), bxTab = 'list', bxSeq = 0;
+// 날짜를 못 읽었거나 오늘보다 뒤로 읽힌 영수증. 합계에는 안 넣고 이번 달 맨 아래에 따로 보여 줌
+async function oddRows(today) {
+  let far = [];
+  if (SB.signedIn()) { try { far = (await SB.list(today, '9999-12-31')).filter(r => r.date > today).map(r => ({ id: r.client_id, date: r.date, total: r.total, cur: r.currency, cat: r.category, store: r.store, card: r.card_company ? r.card_company + (r.card_last4 ? ' ' + r.card_last4 : '') : '', kind: r.card_kind, owner: r.owner_id })); } catch (e) {} }
+  const have = new Set(far.map(r => r.id));
+  return far.concat(hist().filter(h => !have.has(h.id) && (!h.date || h.date > today)));
+}
+const boxRow = r => `<div class="rw">${ico(catOf(r))}<div>${esc(r.store || T('noStore'))}<small>${esc(I18N.catName(catOf(r)))}${r.card ? ' · ' + esc(r.card) : ''}${r.kind && r.kind !== '미분류' ? ' · ' + esc(I18N.kindName(r.kind)) : ''}</small></div><b>${moneyHtml(r.total, r.cur)}</b></div>`;
+function diffHtml(d, same) { return Math.abs(d) < 1 ? ['same', same] : d > 0 ? ['up', '▲ ' + mny(d)] : ['dw', '▼ ' + mny(-d)]; }
+function boxCompare(a, b, A, B, s, isCard) {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (a[y] || 0) - (a[x] || 0) || (b[y] || 0) - (b[x] || 0));
+  if (!keys.length) return '<p class="empty">이 달과 지난달에 찍은 영수증이 없어요.</p>';
+  const max = Math.max(1, ...keys.map(k => Math.max(a[k] || 0, b[k] || 0)));
+  const la = s.isNow ? `이번 달 1~${s.day}일` : ml(bxMonth), lb = s.isNow ? `지난달 1~${s.upPrev}일` : ml(s.prev);
+  const [tc, tt] = diffHtml(A.tot - B.tot, '같아요');
+  const bar = (v, p) => `<div class="bx${p}"><i style="width:${v ? Math.max(1.5, 100 * v / max) : 0}%"></i></div><u class="${p.trim()}">${v ? mny(v) : '없음'}</u>`;
+  return `<div class="cd sm"><div><small>${la}</small><b>${mny(A.tot)}</b></div><div><small>${lb}</small><b class="p">${mny(B.tot)}</b></div><div class="dl ${tc}">${tt}</div></div>
+    <div class="lg"><span><i></i>${s.isNow ? '이번 달' : ml(bxMonth)}</span><span><i class="p"></i>${s.isNow ? '지난달 같은 기간' : ml(s.prev)}</span></div>
+    <div class="cd gp">${keys.map(k => { const x = a[k] || 0, y = b[k] || 0, [c, t] = diffHtml(x - y, s.isNow ? '지난달과 같아요' : ml(s.prev) + '과 같아요');
+      return `<div class="cr">${ico(isCard ? 'card' : k)}<div><div class="t1"><span>${esc(isCard ? k : I18N.catName(k))}</span><em class="${c}">${t}</em></div>${bar(x, '')}${bar(y, ' p')}</div></div>`; }).join('')}</div>`;
 }
 async function drawBox() {
-  $('bxBack').style.visibility = bxMonth ? 'visible' : 'hidden';
-  $('bxTitle').textContent = bxMonth ? I18N.monthLabel(bxMonth) : '영수증함';
-  $('bxBody').innerHTML = '<p class="empty">불러오는 중…</p>';
-  const rows = await boxRows(); if (!rows) return;
-  const m = v => esc(I18N.money(v, I18N.cur)), conv = r => I18N.convert(r.total, r.cur || 'KRW') || 0;
-  if (!bxMonth) {
-    const by = {};
-    for (const r of rows) { const k = (r.date || '').slice(0, 7) || '날짜 없음'; (by[k] = by[k] || []).push(r); }
-    const keys = Object.keys(by).sort().reverse();
-    $('bxBody').innerHTML = keys.length ? keys.map(k => { const a = by[k], sum = a.reduce((x, r) => x + conv(r), 0);
-      return `<button type="button" class="folder" data-m="${esc(k)}"><span class="ico">${k.length === 7 ? +k.slice(5) + '월' : '?'}</span><span><b>${esc(k.length === 7 ? I18N.monthLabel(k) : k)}</b><small>영수증 ${a.length}장</small></span><span class="amt">${m(sum)}</span></button>`; }).join('')
-      : '<p class="empty">아직 찍은 영수증이 없어요.</p>';
-    return;
-  }
-  const a = rows.filter(r => ((r.date || '').slice(0, 7) || '날짜 없음') === bxMonth).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const sum = a.reduce((x, r) => x + conv(r), 0);
-  let html = `<div class="bx-sum"><b>${m(sum)}</b><small>영수증 ${a.length}장</small></div>`, day = '';
-  for (const r of a) {
-    if (r.date !== day) { day = r.date; html += `<div class="bx-day">${esc(day ? new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(day + 'T12:00')) : '날짜 없음')}</div>`; }
-    html += `<div class="bx-r"><span class="s">${esc(r.store || T('noStore'))}</span><span class="t">${moneyHtml(r.total, r.cur)}</span><span class="m">${esc(r.cat ? I18N.catName(r.cat) : '분류 없음')}${r.card ? ' · ' + esc(r.card) : ''}${r.kind && r.kind !== '미분류' ? ' · ' + esc(r.kind) : ''}</span></div>`;
-  }
-  $('bxBody').innerHTML = html;
+  const ym = bxMonth, s = span(ym), seq = ++bxSeq, me = SB.signedIn();
+  $('bxMon').textContent = I18N.monthLabel(ym); $('bxNext').disabled = s.isNow;
+  document.querySelectorAll('#bxTabs button').forEach(b => { b.classList.toggle('on', b.dataset.t === bxTab); b.setAttribute('aria-pressed', b.dataset.t === bxTab); });
+  document.querySelectorAll('#dWho button').forEach(b => b.classList.toggle('on', b.dataset.w === dWho));
+  document.querySelectorAll('#dKind button').forEach(b => b.classList.toggle('on', b.dataset.k === dKind));
+  $('dWho').style.visibility = me ? 'visible' : 'hidden';
+  const today = `${nowYm()}-${String(new Date().getDate()).padStart(2, '0')}`;
+  const [{ rows, err }, odd] = await Promise.all([dashRows(ym), s.isNow && bxTab === 'list' ? oddRows(today) : []]);
+  if (seq !== bxSeq) return;
+  const who = me ? dWho : 'all';
+  const A = dashSum(rows, ym, s.day, who, dKind), B = dashSum(rows, s.prev, s.upPrev, who, dKind);
+  $('bxSum').textContent = `총 ${I18N.money(A.tot, I18N.cur)} · ${A.n}장`;
+  if (err) { $('bxBody').innerHTML = `<p class="empty">불러오기 실패: ${esc(err)}</p>`; return; }
+  if (bxTab !== 'list') { $('bxBody').innerHTML = bxTab === 'cat' ? boxCompare(A.cat, B.cat, A, B, s) : boxCompare(A.card, B.card, A, B, s, true); return; }
+  const a = rows.filter(r => r.total && r.date && r.date.slice(0, 7) === ym && +r.date.slice(8, 10) <= s.day && dashPass(r, who, dKind)).sort((x, y) => y.date.localeCompare(x.date));
+  const days = new Map(); for (const r of a) { if (!days.has(r.date)) days.set(r.date, []); days.get(r.date).push(r); }
+  const fmt = new Intl.DateTimeFormat(document.documentElement.lang || 'ko', { day: 'numeric', weekday: 'long' });
+  let html = [...days].map(([d, l]) => `<div class="dy"><span>${esc(fmt.format(new Date(d + 'T12:00')))}</span><span>${mny(l.reduce((t, r) => t + (I18N.convert(r.total, r.cur || 'KRW') || 0), 0))}</span></div><div class="cd gp">${l.map(boxRow).join('')}</div>`).join('');
+  const o = odd.filter(r => r.total && dashPass(r, who, dKind));
+  if (o.length) html += `<div class="dy"><span>날짜를 확인해 주세요 (합계에서 뺌)</span></div><div class="cd gp">${o.map(boxRow).join('')}</div>`;
+  $('bxBody').innerHTML = html || '<p class="empty">이 달에 찍은 영수증이 없어요.</p>';
 }
-$('btnBox').addEventListener('click', () => { bxMonth = null; $('boxDlg').showModal(); drawBox(); });
-$('bxBody').addEventListener('click', e => { const f = e.target.closest('.folder'); if (f) { bxMonth = f.dataset.m; drawBox(); $('boxDlg').scrollTop = 0; } });
-$('bxBack').addEventListener('click', () => { bxMonth = null; drawBox(); });
+$('btnBox').addEventListener('click', () => { bxMonth = dMonth; bxTab = 'list'; $('bxBody').innerHTML = '<p class="empty">불러오는 중…</p>'; $('boxDlg').showModal(); $('boxDlg').scrollTop = 0; drawBox(); });
+$('bxPrev').addEventListener('click', () => { bxMonth = shiftYm(bxMonth, -1); drawBox(); });
+$('bxNext').addEventListener('click', () => { if (bxMonth < nowYm()) { bxMonth = shiftYm(bxMonth, 1); drawBox(); } });
+$('bxTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { bxTab = b.dataset.t; drawBox(); } });
+$('dWho').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dWho = b.dataset.w; drawBox(); } });
+$('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawBox(); } });
 $('bxClose').addEventListener('click', () => $('boxDlg').close());
+
+// 읽는 중 표시는 아래 버튼 위에, 방금 찍은 영수증은 맨 위에. 할 일이 없으면 둘 다 숨김
+let stTimer = null;
+function syncDock() {
+  clearTimeout(stTimer); const t = $('st').textContent;
+  $('dockSt').classList.toggle('idle', !t || t === T('ready'));
+  if ($('pg').style.width === '100%' && !$('cam').disabled) stTimer = setTimeout(() => $('dockSt').classList.add('idle'), 6000);
+}
+function syncWork() { $('work').hidden = !$('result').firstChild && $('batchKinds').hidden; $('wkClose').hidden = !$('batchKinds').hidden; }
+new MutationObserver(syncDock).observe($('st'), { childList: true, characterData: true, subtree: true });
+new MutationObserver(syncDock).observe($('cam'), { attributes: true, attributeFilter: ['disabled'] });
+new MutationObserver(syncWork).observe($('result'), { childList: true });
+new MutationObserver(syncWork).observe($('batchKinds'), { attributes: true, attributeFilter: ['hidden'] });
+$('wkClose').addEventListener('click', () => { $('result').innerHTML = ''; scrollTo(0, 0); });
+syncDock(); syncWork();
 
 $('hist').addEventListener('click', async e => {
   const b = e.target.closest('.send'); if (!b) return;
@@ -647,6 +697,7 @@ $('dictFile').addEventListener('change', async e => {
 });
 
 async function runFiles(files, cap) {
+  $('result').innerHTML = ''; scrollTo(0, 0);
   $('cam').disabled = $('lib').disabled = $('btnCam').disabled = true;
   const done = [];
   if ($('batchKinds')) $('batchKinds').hidden = true;
@@ -705,11 +756,16 @@ async function refreshWho() {
 window.addEventListener('online', flush);
 
 // ===== 수퍼베이스 로그인 창 (첫 화면 겸용) =====
+const SB_TXT = { start: ['영수증만 찍으세요\n정리는 씀씀이가 할게요', ''], mail: ['이메일로\n시작하기', '처음이면 아래에서 새로 가입해 주세요.'], prof: ['바로 저장', '찍는 즉시 내 장부에 저장돼요'], join: ['환영해요', '시작하기 전에 확인해 주세요'] };
+function sbView(v) { $('sbDlg').dataset.view = v; $('sbTitle').textContent = SB_TXT[v][0]; $('sbSub').textContent = SB_TXT[v][1]; $('sbDlg').scrollTop = 0; }
+function showPw(on) { $('sbPw').type = on ? 'text' : 'password'; $('sbEye').classList.toggle('on', on); $('sbEye').setAttribute('aria-pressed', on); }
+$('sbMailBtn').addEventListener('click', () => { $('sbMsg').textContent = ''; sbView('mail'); $('sbEmail').focus(); });
+$('sbBack').addEventListener('click', () => { $('sbMsg').textContent = ''; showPw(false); sbView('start'); });
+$('sbEye').addEventListener('click', () => showPw($('sbPw').type === 'password'));
 async function drawSb(msg) {
   const on = SB.signedIn();
   $('sbForm').hidden = on; $('sbProf').hidden = !on; $('sbJoin').hidden = true;
-  $('sbTitle').textContent = on ? '바로 저장' : '씀씀이';
-  $('sbSub').textContent = on ? '찍는 즉시 내 장부에 저장돼요' : '찍으면 바로 정리되는 가계부·경비 앱';
+  sbView(on ? 'prof' : 'start');
   $('sbClose').textContent = '닫기';
   $('sbMsg').textContent = msg || '';
   if (!on) return;
@@ -722,7 +778,7 @@ async function drawSb(msg) {
   } catch (e) {
     if (e.code === 'NEED_JOIN') {   // 첫 로그인: 동의 화면
       $('sbProf').hidden = true; $('sbJoin').hidden = false;
-      $('sbTitle').textContent = '환영해요'; $('sbSub').textContent = '시작하기 전에 확인해 주세요';
+      sbView('join');
       if (!$('jName').value) $('jName').value = (await SB.profileName()) || '';
       return;
     }
@@ -759,7 +815,7 @@ async function sbDo(fn) {
   $('sbMsg').textContent = '확인 중…';
   try {
     const s = await fn(email, pw);
-    $('sbPw').value = '';
+    $('sbPw').value = ''; showPw(false);
     if (!s) { $('sbMsg').textContent = '확인 메일을 보냈어요. 메일의 링크를 누른 뒤 여기서 로그인해 주세요.'; return; }
     gate(); await drawSb(); refreshWho(); flush(); dCache = {}; drawDash();
   } catch (e) { $('sbMsg').textContent = e.message; }
@@ -803,7 +859,7 @@ $('btnLang').addEventListener('click', () => openLang(false));
 document.addEventListener('i18n', () => {
   $('langCur').textContent = I18N.lang.toUpperCase() + ' · ' + I18N.cur;
   drawHist(); showQueue(); refreshWho();
-  if (lastItem) drawResult(lastItem.json.result, lastItem.json.checks, lastItem.json.status, lastItem.json.ocr_text, lastItem.json.ms);
+  if (lastItem && $('result').firstChild) drawResult(lastItem.json.result, lastItem.json.checks, lastItem.json.status, lastItem.json.ocr_text, lastItem.json.ms);
 });
 
 (async () => {

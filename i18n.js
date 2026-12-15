@@ -19,14 +19,14 @@ const LANG_CUR = { ko: 'KRW', ja: 'JPY', zh: 'CNY', es: 'MXN', en: 'USD' };
 const CAT_NAMES = {
   en: { '식비': 'Meals', '카페·간식': 'Cafe & snacks', '장보기': 'Groceries', '생활용품': 'Household', '교통·차량': 'Transport & car',
     '주거·통신': 'Housing & phone', '의료·건강': 'Health', '쇼핑': 'Shopping', '문화·여가': 'Leisure', '교육·도서': 'Education & books',
-    '경조사·선물': 'Gifts & occasions', '우편·배송': 'Postage & delivery', '기타': 'Other' },
+    '경조사·선물': 'Gifts & occasions', '우편·배송': 'Postage & delivery', '보험': 'Insurance', '기타': 'Other' },
   ja: { '식비': '食費', '카페·간식': 'カフェ・おやつ', '장보기': '食料品', '생활용품': '日用品', '교통·차량': '交通・車', '주거·통신': '住居・通信',
-    '의료·건강': '医療・健康', '쇼핑': 'ショッピング', '문화·여가': '娯楽', '교육·도서': '教育・書籍', '경조사·선물': '冠婚葬祭・贈答', '우편·배송': '郵便・配送', '기타': 'その他' },
+    '의료·건강': '医療・健康', '쇼핑': 'ショッピング', '문화·여가': '娯楽', '교육·도서': '教育・書籍', '경조사·선물': '冠婚葬祭・贈答', '우편·배송': '郵便・配送', '보험': '保険', '기타': 'その他' },
   zh: { '식비': '餐饮', '카페·간식': '咖啡・零食', '장보기': '买菜', '생활용품': '日用品', '교통·차량': '交通・汽车', '주거·통신': '住房・通讯',
-    '의료·건강': '医疗・健康', '쇼핑': '购物', '문화·여가': '休闲娱乐', '교육·도서': '教育・图书', '경조사·선물': '礼金・礼物', '우편·배송': '邮寄・快递', '기타': '其他' },
+    '의료·건강': '医疗・健康', '쇼핑': '购物', '문화·여가': '休闲娱乐', '교육·도서': '教育・图书', '경조사·선물': '礼金・礼物', '우편·배송': '邮寄・快递', '보험': '保险', '기타': '其他' },
   es: { '식비': 'Comidas', '카페·간식': 'Café y snacks', '장보기': 'Supermercado', '생활용품': 'Hogar', '교통·차량': 'Transporte y auto',
     '주거·통신': 'Vivienda y teléfono', '의료·건강': 'Salud', '쇼핑': 'Compras', '문화·여가': 'Ocio', '교육·도서': 'Educación y libros',
-    '경조사·선물': 'Regalos y eventos', '우편·배송': 'Envíos', '기타': 'Otros' },
+    '경조사·선물': 'Regalos y eventos', '우편·배송': 'Envíos', '보험': 'Seguros', '기타': 'Otros' },
 };
 const KIND_NAMES = {
   en: { '전체': 'All', '법인': 'Business', '개인': 'Personal', '미분류': 'Unsorted' },
@@ -38,7 +38,7 @@ const KIND_NAMES = {
 // 문구: 문자열 또는 (값...) => 문자열
 const S = {
   ko: {
-    app: '씀씀이', retry: '다른 언어 모델로 다시 읽는 중…', badPhoto: '사진을 열 수 없어요', tagline: '찍으면 바로 저장', setup: '설정', shoot: '촬영', shootSub: '자동으로 반듯하게', lib: '사진첩에서',
+    app: '씀씀이', retry: '다른 언어 모델로 다시 읽는 중…', badPhoto: '사진을 열 수 없어요', tagline: '찍으면 바로 저장', setup: '설정', shoot: '촬영', shootSub: '자동으로 반듯하게', lib: '사진첩', box: '보관함',
     dictBtn: 'PC 사전 불러오기 (원드라이브 → 영수증_수신함 → _사전.json)', firstModel: '처음 한 번은 인식 모델(약 20MB)을 내려받아요.',
     statsTitle: '카테고리별 지출', statsSub: '이 폰에서 찍은 영수증', prev: '이전 달', next: '다음 달',
     recent: '최근 영수증', empty: '아직 찍은 영수증이 없어요.', monthEmpty: '이 달에 찍은 영수증이 없어요.',
@@ -71,7 +71,7 @@ const S = {
     },
   },
   en: {
-    app: 'Receipts', retry: 'Reading again with another language model…', badPhoto: 'Could not open the photo', tagline: 'Snap → send to OneDrive', setup: 'Settings', shoot: 'Scan receipt', shootSub: 'Auto-captures straight', lib: 'From photos',
+    app: 'Receipts', retry: 'Reading again with another language model…', badPhoto: 'Could not open the photo', tagline: 'Snap → send to OneDrive', setup: 'Settings', shoot: 'Scan receipt', shootSub: 'Auto-captures straight', lib: 'Photos', box: 'Receipts',
     dictBtn: 'Load PC dictionary (OneDrive → receipt inbox → _사전.json)', firstModel: 'The first time, the recognition model (about 20 MB) is downloaded.',
     statsTitle: 'Spending by category', statsSub: 'Receipts scanned on this phone', prev: 'Previous month', next: 'Next month',
     recent: 'Recent receipts', empty: 'No receipts yet.', monthEmpty: 'No receipts this month.',
@@ -104,7 +104,7 @@ const S = {
     },
   },
   ja: {
-    app: 'レシート', retry: '別の言語モデルで読み直しています…', badPhoto: '写真を開けません', tagline: '撮って → OneDriveへ送る', setup: '設定', shoot: 'レシートを撮る', lib: '写真から',
+    app: 'レシート', retry: '別の言語モデルで読み直しています…', badPhoto: '写真を開けません', tagline: '撮って → OneDriveへ送る', setup: '設定', shoot: 'レシートを撮る', lib: '写真', box: '保管箱',
     dictBtn: 'PCの辞書を読み込む (OneDrive → 受信フォルダ → _사전.json)', firstModel: '初回のみ認識モデル(約20MB)をダウンロードします。',
     statsTitle: 'カテゴリ別の支出', statsSub: 'このスマホで撮ったレシート', prev: '前の月', next: '次の月',
     recent: '最近のレシート', empty: 'まだレシートがありません。', monthEmpty: 'この月のレシートはありません。',
@@ -137,7 +137,7 @@ const S = {
     },
   },
   zh: {
-    app: '收据', retry: '正在用其他语言模型重新识别…', badPhoto: '无法打开照片', tagline: '拍照 → 发送到 OneDrive', setup: '设置', shoot: '拍收据', lib: '从相册',
+    app: '收据', retry: '正在用其他语言模型重新识别…', badPhoto: '无法打开照片', tagline: '拍照 → 发送到 OneDrive', setup: '设置', shoot: '拍收据', lib: '相册', box: '收据夹',
     dictBtn: '导入电脑词典 (OneDrive → 收件文件夹 → _사전.json)', firstModel: '首次使用会下载识别模型(约20MB)。',
     statsTitle: '分类支出', statsSub: '本机拍摄的收据', prev: '上个月', next: '下个月',
     recent: '最近的收据', empty: '还没有收据。', monthEmpty: '本月没有收据。',
@@ -170,7 +170,7 @@ const S = {
     },
   },
   es: {
-    app: 'Recibos', retry: 'Leyendo de nuevo con otro modelo de idioma…', badPhoto: 'No se pudo abrir la foto', tagline: 'Toma la foto → envía a OneDrive', setup: 'Ajustes', shoot: 'Escanear recibo', lib: 'Desde fotos',
+    app: 'Recibos', retry: 'Leyendo de nuevo con otro modelo de idioma…', badPhoto: 'No se pudo abrir la foto', tagline: 'Toma la foto → envía a OneDrive', setup: 'Ajustes', shoot: 'Escanear recibo', lib: 'Fotos', box: 'Archivo',
     dictBtn: 'Cargar diccionario del PC (OneDrive → buzón de recibos → _사전.json)', firstModel: 'La primera vez se descarga el modelo de reconocimiento (unos 20 MB).',
     statsTitle: 'Gastos por categoría', statsSub: 'Recibos escaneados en este teléfono', prev: 'Mes anterior', next: 'Mes siguiente',
     recent: 'Recibos recientes', empty: 'Aún no hay recibos.', monthEmpty: 'No hay recibos este mes.',
@@ -243,6 +243,7 @@ const locale = () => LOCALE[L()] || 'en-US';
 // 금액 표시: 통화 기호와 소수 자릿수는 통화마다 (원·엔은 소수 없음, 달러·페소는 2자리)
 function money(n, c) {
   if (n == null || isNaN(n)) return '–';
+  if (L() === 'ko' && (c || 'KRW') === 'KRW') return Math.round(n).toLocaleString('ko-KR') + '원';
   try { return new Intl.NumberFormat(locale(), { style: 'currency', currency: c || 'KRW', currencyDisplay: 'narrowSymbol' }).format(n); }
   catch (e) { return Number(n).toLocaleString(locale()) + ' ' + (c || ''); }
 }
