@@ -441,7 +441,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
     // 상호 종합 판단: 이름표·상호줄·전표 TID·사업자번호 줄·체인 사전·대표 메뉴를 함께 보고 고름 (기기 안에서, 무료)
     // 합계 종합 판단: 이름표 합계·공급가+부가세·품목 합·반복 금액을 맞춰 보고, 계산으로 확인된 쪽만 고름
     try { RP.decideTotal(r, texts, f); } catch (e) { console.warn('합계 종합', e); }
-    try { RP.decideStore(r, texts); } catch (e) { console.warn('상호 종합', e); }
+    try { RP.decideStore(r, texts, lines.map(l => l.conf)); } catch (e) { console.warn('상호 종합', e); }
     // 주소로 찾은 가게 이름이 영수증 글줄에 찍혀 있으면 그 가게 하나로 정함 (전국 상가정보, 그 시군구 파일만 처음 한 번 받음, PC store_db.py 와 같은 계산)
     try { if (typeof AddrDB !== 'undefined') { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }   // const AddrDB 는 window 에 안 붙어서 typeof 로 확인
     try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }

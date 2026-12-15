@@ -170,7 +170,7 @@ const RP = (() => {
         l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
       if (m) m[1] = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '');
-      if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 3) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
+      if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 2) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
     }
     if (!r.store) for (const l of lines) {   // 카드 단말기 전표(KIS 등): '대표자(TEL:0212345678)   상호' → 전화 칸 오른쪽이 상호
       const m = l.match(/\(\s*tel\s*[:.]?\s*\d[\d\-]{7,12}\s*\)[\s.,]*([가-힣A-Za-z][^\d:]{1,20})$/i);
@@ -308,7 +308,7 @@ const RP = (() => {
     '다이소', '올리브영', '스타벅스', 'STARBUCKS', '투썸', '이디야', '메가커피', '메가MGC', '컴포즈', '빽다방', '파리바게뜨', '뚜레쥬르',
     '맥도날드', '버거킹', '롯데리아', 'KFC', '맘스터치', '배스킨', '던킨', '교촌', 'BBQ', 'BHC', '노브랜드', '하나로마트', '농협', '쿠팡',
     'SK에너지', 'GS칼텍스', 'S-OIL', '현대오일뱅크', 'KT', 'SKT', 'SK브로드밴드', 'LG U+', 'LGU+', '한국전력', '도시가스', '상수도', '카카오T'];
-  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|(?<![가-힣])주소|가맹점주소|실제와\s*다른|신고\s*안내|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표|승인$|신용승인/i;
+  const STORE_STOP = /^(매장|포장|회원용|고객용|가맹점|가게)$|소득공제|일회용품|필요없음|영수증|영수종|주문서|수저|포크|coupang\s*eats|쿠팡이츠|고객용|receipt|사업자|(?<![가-힣])주소|가맹점주소|실제와\s*다른|신고\s*안내|대표|전화|tel|pos|계산원|캐셔|일시|번호|카드|합계|감사|교환|환불|품명|단가|수량|금액|책임자|담당자|판매자|재발행|매출전표|승인$|신용승인|유효기간|할부개월|매입사|^부가세|[<>]{2}|[↑↓←→]|^(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z0-9]{5,7}$/i;
   const ADDR_LINE = /특별시|광역시|특별자치|[가-힣]{1,10}\s?\d{0,3}\s?(?:대로|로|길)\s*\d{1,4}(?!\d*\s*호?점)|(?:^|\s)[가-힣]{1,4}(?:시|군|구)\s+[가-힣]{1,5}(?:구|읍|면|동)(?:\s|$)/;
   const BRANCH_ONLY = /^[가-힣0-9]{1,12}(점|지점|직영점|본점|역점|호점|센터점)$/;
   const HEADER_ANCHOR = /사업자|주소|대표|전화|te[l1]|등록번호/i;
@@ -331,7 +331,7 @@ const RP = (() => {
     text = text.replace(/^\s*\[+\s*영\s*수\s*증\s*\]+\s*|^\s*\[+|\]+\s*$/g, '');
     text = text.replace(/\(\s*[주유]\s*\)|㈜|주식회사|유한회사/g, ' ').replace(/\s*(요금\s*청구서?|청구서|고지서)\s*$/, '');   // 회사 꾸밈말 ('(주)소문난순대'의 '주 소'가 '주소'로 읽히지 않게)
     const toks = text.replace(/[^가-힣A-Za-z0-9&\-\s:]/g, ' ').split(/\s+/).filter(w => w &&
-      !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w) && !/[가-힣]*\d+\s*(호점|차점|번가점)$/.test(w) &&
+      !(w.includes(':') || /^[\d\-.,]+$/.test(w) || (/[가-힣]/.test(w) && /\d/.test(w) && !/[가-힣]*\d+\s*(호점|차점|번가점)$/.test(w) && !/^[가-힣]{2,8}(24|25|365)$/.test(w) &&
         !BRANDS.some(b => /\d/.test(b) && w.toLowerCase().includes(b.toLowerCase())))));   // 범어1호점·이마트24는 남김
     for (let i = 0; i < toks.length; i++) {   // 한 글자만 틀리게 읽은 브랜드 (파리비게뜨 → 파리바게뜨)
       const t = toks[i], b = t.length >= 5 && BRANDS.find(b => b.length === t.length && /^[가-힣]+$/.test(b) && [...b].filter((c, j) => c !== t[j]).length === 1);
@@ -359,7 +359,7 @@ const RP = (() => {
     const han = (k.match(/[가-힣]/g) || []).length, eng = (k.match(/[A-Za-z]/g) || []).length;
     if (han + eng < 2) return [0, s];
     let sc = conf * Math.min(han + eng * 0.5, 10);
-    if (STORE_SUFFIX.test(k)) sc += 5;
+    if (STORE_SUFFIX.test(k) || /^[가-힣]{2,8}(24|25|365)$/.test(k)) sc += 5;
     if (BRANDS.some(b => k.toLowerCase().includes(b.toLowerCase()))) sc += 6;
     return [sc, s];
   }
@@ -633,7 +633,9 @@ const RP = (() => {
     oliveyoung: '올리브영', daiso: '다이소', daisomall: '다이소', ediya: '이디야커피', gs25: 'GS25', cu: 'CU', lottesuper: '롯데슈퍼', gsretail: 'GS더프레시', nobrand: '노브랜드', traders: '트레이더스',
     hanaromart: '하나로마트', nhhanaro: '하나로마트', lotteshopping: '롯데백화점', ehyundai: '현대백화점', shinsegae: '신세계백화점', paris: '파리바게뜨', paris_baguette: '파리바게뜨', twosome: '투썸플레이스',
     megacoffee: '메가MGC커피', mega_mgc: '메가MGC커피', paikdabang: '빽다방', mcdonalds: '맥도날드', burgerking: '버거킹', lotteria: '롯데리아', momstouch: '맘스터치', kyochon: '교촌치킨', bbq: 'BBQ', bhc: 'bhc', ikea: '이케아', abcmart: 'ABC마트' };
-  function decideStore(r, texts) {
+  const SURE = 0.93;   // 글자 확신이 이보다 높은 줄은 '비슷한 체인 이름'으로 바꾸지 않음 (처음 보는 가게 '하람치킨'이 '하림치킨'이 되지 않게)
+  function decideStore(r, texts, conf) {
+    const sureOf = s => { const k = strip(s); return !!conf && k.length >= 2 && texts.some((t, i) => conf[i] >= SURE && strip(t).includes(k)); };
     if (/사전|사람확인/.test(r.store_src || '') || r.dict_hit) return r;
     const lines = texts.map(t => t.replace(/^\s*\[\s*영\s*수\s*증\s*\]+\s*/, '').trim()).filter(Boolean);
     const anchor = lines.findIndex(l => /사\s*업\s*자|(?<!\d)\d{3}\s*-\s*\d{2}\s*-\s*\d{5}(?!\d)/.test(l));   // 사업자번호 줄
@@ -651,6 +653,7 @@ const RP = (() => {
       const part = l.split(/tel|전화|주소|사업자|대표|TID/i)[0], ph = part.replace(/[가-힣]{2,8}점(?=[\s\d)]|$)/g, '').replace(/[^가-힣]/g, '');
       let fc = !ADDR_LINE.test(l) && !BAD_STORE.test(l) && fuzzyChain(part);
       if (fc && (fc[1] === 0 || fc[2].length !== knorm(fc[0]).length || fc[2].length < 0.6 * ph.length)) fc = null;   // 글자 모양만 틀린 체인 이름 (그대로 있는 체인은 체인사전이 이미 봄)
+      if (fc && sureOf(l)) fc = null;
       if (fc && TRI && unknownTri(fc[2]) === 0) fc = null;   // 읽힌 글자가 이미 세상에 있는 이름이면 고치지 않음 (아담식당 → 미담식당 X)
       if (fc) {
         const raw = part.replace(/\s/g, ''), k = raw.indexOf(fc[2]);
@@ -695,7 +698,7 @@ const RP = (() => {
     }
     C.sort((a, b) => b.sc - a.sc);
     const best = C[0];
-    if (best && TRI && !/체인|메뉴/.test(best.src) && unknownTri(best.s) > 0) {   // 고른 이름에 세상에 없는 이음이 있으면 체인 이름으로 바로잡기 (손정보쌍 → 손정보쌈)
+    if (best && TRI && !/체인|메뉴/.test(best.src) && unknownTri(best.s) > 0 && !sureOf(best.s)) {   // 고른 이름에 세상에 없는 이음이 있으면 체인 이름으로 바로잡기 (손정보쌍 → 손정보쌈)
       const fc = fuzzyChain(best.s), h = best.s.replace(/[가-힣]{2,8}점(?=\s|$)/g, '').replace(/[^가-힣]/g, '');
       if (fc && fc[1] > 0 && fc[1] <= 1 && fc[2].length === knorm(fc[0]).length && fc[2].length >= 0.6 * h.length) {   // 글자 바꿈만, 고친 뒤 더 '있을 법한' 이름일 때만
         const i = best.s.indexOf(fc[2]), t = i >= 0 ? best.s.slice(0, i) + fc[0] + best.s.slice(i + fc[2].length) : '';
