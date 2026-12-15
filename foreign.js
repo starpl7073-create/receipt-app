@@ -29,7 +29,8 @@ const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리�
 const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐−]/g, '-').replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
-  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/鱼(?=萬)/g, '魚')
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
+  .replace(/鱼(?=萬)/g, '魚')
   .replace(/^(\s*)(?:[盖蓋]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
