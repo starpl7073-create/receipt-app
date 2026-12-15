@@ -351,6 +351,21 @@ async function headerCands(canvas, boxes, model, ocr = OCR) {   // 큰 글씨 �
   }
   return out;
 }
+// 옆으로 눕거나 거꾸로 찍힌 사진 세우기: 글자 상자가 대부분 세로로 길면 좌우 90도, 거의 못 읽었으면 180도도 돌려 읽어 보고 훨씬 잘 읽히는 쪽을 씀
+async function upright(canvas, boxes, model, ocr) {
+  const len = b => b.text.replace(/\s/g, '').length, sc = bs => bs.reduce((a, b) => a + b.conf * len(b), 0);
+  const all = boxes.boxes || boxes, ar = b => (b.x1 - b.x0) * (b.y1 - b.y0), sum = all.reduce((a, b) => a + ar(b), 0) || 1;
+  const tall = all.filter(b => b.y1 - b.y0 > 1.5 * (b.x1 - b.x0)).reduce((a, b) => a + ar(b), 0) / sum, n = boxes.reduce((a, b) => a + len(b), 0), av = n ? sc(boxes) / n : 0;
+  const turns = tall > 0.5 ? [90, 270] : av < 0.6 ? [180] : [];
+  let out = { canvas, boxes, turned: 0 }, best = sc(boxes);
+  for (const t of turns) {
+    const q = t === 180, c = new OffscreenCanvas(q ? canvas.width : canvas.height, q ? canvas.height : canvas.width), x = c.getContext('2d');
+    x.translate(c.width / 2, c.height / 2); x.rotate(t * Math.PI / 180); x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    const b = await ocr.read(c, null, model), s = sc(b);
+    if (s > best * 1.5 + 20) { best = s; out = { canvas: c, boxes: b, turned: t }; }
+  }
+  return out;
+}
 // 올리는 사진: 긴 변 2400, jpeg 0.9 (줄이면 PC 상호 인식이 나빠진 영수증이 있어 그대로 둠, 2026-12-14)
 const UP_SIDE = 2400, UP_Q = 0.9;
 async function processFile(file, cap, ocr = OCR, st = setSt) {
@@ -369,12 +384,13 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   let base = scaled(bmp, 2000), flat = 'off';
   try { const r = PhotoFix.flatten(base, AutoCap.analyze(base).paper); base = r.canvas; flat = r.why; } catch (e) { console.warn('원근 펴기', e); }
   if (cap) cap.flatten = flat;
-  const canvas = PhotoFix.fix(base).canvas;
+  let canvas = PhotoFix.fix(base).canvas;
   // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
   let photoA = null;
   if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
   st(T('finding'), 0.1);
   let boxes = await ocr.read(canvas, (i, n) => st(T('reading', i, n), 0.1 + 0.5 * i / n), model);
+  try { const u = await upright(canvas, boxes, model, ocr); canvas = u.canvas; boxes = u.boxes; if (cap && u.turned) cap.turned = u.turned; } catch (e) { console.warn('사진 세우기', e); }
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
   // 점수 = 확실하게 읽은 글자 수 (모르는 글자는 모델이 건너뛰므로, 숫자만 읽고 확신하는 경우를 걸러냄)
   const len = b => b.text.replace(/\s/g, '').length;
@@ -429,6 +445,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
     // 주소로 찾은 가게 이름이 영수증 글줄에 찍혀 있으면 그 가게 하나로 정함 (전국 상가정보, 그 시군구 파일만 처음 한 번 받음, PC store_db.py 와 같은 계산)
     try { if (typeof AddrDB !== 'undefined') { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }   // const AddrDB 는 window 에 안 붙어서 typeof 로 확인
     try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
+    try { RP.bankSlip(r, texts); } catch (e) { console.warn('은행 전표', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);

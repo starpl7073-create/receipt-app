@@ -105,7 +105,7 @@ const RP = (() => {
   const pad = n => String(n).padStart(2, '0');
   function parseDate(lines) {
     const year = new Date().getFullYear();
-    const cand = lines.filter(l => !(BIZ_RE.test(l) || /사\s*업\s*자|등록번호|전화|tel|\d{2,4}-\d{3,4}-\d{4}/i.test(l)));   // 사업자번호·전화번호를 날짜로 읽지 않게
+    const cand = lines.filter(l => !(/(?:가능|교환|적립|유효|행사|사용)\s*기간|\d\s*까지/.test(l) || BIZ_RE.test(l) || /사\s*업\s*자|등록번호|전화|tel|\d{2,4}-\d{3,4}-\d{4}/i.test(l)));   // 사업자번호·전화번호를 날짜로 읽지 않게
     const payKw = /거래\s*일시|결제\s*일|승인\s*일시|판매\s*일|매출\s*일|납부\s*일|출차|하차|체크\s*아웃/, lateKw = /체크\s*인|입실|입차|납기|검침|유효|만료|청구\s*년월/;
     const ordered = cand.filter(l => payKw.test(l)).concat(cand.filter(l => !payKw.test(l) && !lateKw.test(l)), cand.filter(l => lateKw.test(l)));   // 거래일시 줄 먼저, 체크인·납기 줄은 나중에
     for (const four of [true, false]) {   // 4자리 연도 먼저, 없으면 2자리
@@ -118,6 +118,11 @@ const RP = (() => {
         const t = l.slice(m.index + m[0].length).match(TIME_RE) || l.match(TIME_RE);
         return { date: `${y}-${pad(mo)}-${pad(d)}`, time: t ? `${pad(+t[1])}:${t[2]}` : '' };
       }
+    }
+    for (const l of cand) {   // 날짜와 시각이 붙고 빗금이 빠진 카드 전표: 26/110310:45:40 → 2026-11-03 10:45
+      const m = l.match(/(?<!\d)(\d{2})\/(\d{2})\/?(\d{2})\s?(\d{2}):(\d{2})(?::\d{2})?/); if (!m) continue;
+      const y = 2000 + +m[1], mo = +m[2], d = +m[3];
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= year - 15 && y <= year + 1 && +m[4] < 24) return { date: `${y}-${pad(mo)}-${pad(d)}`, time: `${m[4]}:${m[5]}` };
     }
     return { date: '', time: '' };
   }
@@ -161,7 +166,7 @@ const RP = (() => {
       if (c8.size === 1) r.approval = [...c8][0];
     }
     for (const l of lines) {
-      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|(?<=^|\s)[0Oㅇ○]\s*호(?=\s*[:：])|가\s*맹\s*점\s*명|주\s*문?\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
+      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|(?<=^|\s)[0Oㅇ○]\s*호(?=\s*[:：])|가\s*맹\s*점\s*명|[가-힣]{0,2}문\s*매\s*장|주\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
         l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
       if (m) m[1] = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '');
@@ -722,7 +727,24 @@ const RP = (() => {
     const t = fixNumbers(l).replace(/(\d{1,3})\s?[.:]\s?(\d{3})(?=\s*원|\s*$|\s*[)\]])/g, '$1,$2');   // 34:000 (쉼표를 쌍점으로 읽음, 시각은 쌍점 뒤 두 자리라 해당 없음)
     return numbers(t).filter(n => priceTok(n) && n.value > 0 && (n.comma || n.len >= 3));
   }
+  function orderTotal(r, texts) {
+    const val = re => { const l = texts.find(x => re.test(strip(x))); if (!l) return null; const ms = numbers(fixNumbers(l)); return ms.length ? Math.abs(ms[ms.length - 1].value) : null; };
+    const o = val(/^주문금액/); if (!o) return;
+    const net = o + (val(/^배달(?:비|팁|료)/) || 0) - (val(/^할인금액/) || 0);
+    if (net > 0 && net !== r.total && texts.some(x => /카드결제|결제금액/.test(strip(x)) && moneysOf(x).some(m => m.value === net))) { r.total_rule = r.total; r.total = net; r.total_src = '주문금액+배달비-할인'; r.totalSure = true; }
+  }
+  // 은행 창구 전표: '영수증총발행회수:1 국민 은행울산남 052-…' → KB국민은행 울산남, 외화 매입은 원화금액이 합계
+  function bankSlip(r, texts) {
+    const l = texts.find(x => /발행\s*회\s*수/.test(x) && /은행/.test(x)); if (!l) return;
+    const m = l.match(/([가-힣]{2,4})['.,\s]*은행\s*([가-힣]{2,8}(?:\s*\(점\))?)/);
+    if (m) { r.store = `${m[1] === '국민' ? 'KB국민' : m[1]}은행 ${m[2].replace(/[()\s]/g, '')}`; r.store_src = '은행전표'; }
+    const f = texts.map(x => x.match(/외화금액\s*[A-Z]{3}\s*[\d.,]+\s+([\d,]{4,})\s*$/)).find(Boolean);
+    if (f) r.total = +f[1].replace(/,/g, '');
+  }
   function decideTotal(r, texts, lm) {
+    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} return out;
+  }
+  function decideTotal0(r, texts, lm) {
     const lines = texts, k = l => strip(l).toLowerCase(), C = new Map();
     const add = (v, sc, why) => { if (!(v > 0)) return; const c = C.get(v) || { v, sc: 0, why: [] }; c.sc += sc; c.why.push(why); C.set(v, c); };
     const seen = new Map(), sup = [], vat = [];
@@ -761,6 +783,6 @@ const RP = (() => {
     return r;
   }
 
-  return { glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { bankSlip, glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
