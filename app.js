@@ -347,7 +347,7 @@ async function headerCands(canvas, boxes, model, ocr = OCR) {   // 큰 글씨 �
     const c = new OffscreenCanvas(tw + 48, ch + 48), x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
     x.drawImage(canvas, 0, 0, canvas.width, hb + 6, 24, 24, tw, ch);
-    for (const l of RP.groupRows(await ocr.read(c, null, model))) out.push({ text: l.text, conf: l.conf, src: `머리재인식(${tw})` });
+    for (const l of RP.groupRows(await ocr.read(c, null, model))) out.push({ text: l.text, conf: l.conf, cs: l.cs, src: `머리재인식(${tw})` });
   }
   return out;
 }
@@ -431,7 +431,8 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   } else {
     r = RP.parse(fixed); r.currency = 'KRW';
     if (!window.KCH_OK) try { RP.setChains(await (await fetch('kchains.json?v=k1')).json()); window.KCH_OK = true; } catch (e) { console.warn('체인 사전', e); }   // 국내 체인 사전 (처음 한 번, 약 200KB)
-    const [store, src] = RP.pickStore(r, lines, await headerCands(canvas, boxes, model, ocr), dict.stores);
+    const heads = await headerCands(canvas, boxes, model, ocr);
+    const [store, src] = RP.pickStore(r, lines, heads, dict.stores);
     r.store = RP.applyCorrections(store, dict.corrections); r.store_src = src;
     // 영수증 전체를 보는 문맥 모델: 규칙이 못 찾은 합계·상호를 채우고, 다르면 계산이 맞는 쪽을 고름
     let f = null;
@@ -442,10 +443,18 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
     // 합계 종합 판단: 이름표 합계·공급가+부가세·품목 합·반복 금액을 맞춰 보고, 계산으로 확인된 쪽만 고름
     try { RP.decideTotal(r, texts, f); } catch (e) { console.warn('합계 종합', e); }
     try { RP.decideStore(r, texts, lines.map(l => l.conf)); } catch (e) { console.warn('상호 종합', e); }
+    let addrIds = [];
     // 주소로 찾은 가게 이름이 영수증 글줄에 찍혀 있으면 그 가게 하나로 정함 (전국 상가정보, 그 시군구 파일만 처음 한 번 받음, PC store_db.py 와 같은 계산)
-    try { if (typeof AddrDB !== 'undefined') { await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }   // const AddrDB 는 window 에 안 붙어서 typeof 로 확인
+    try { if (typeof AddrDB !== 'undefined') { addrIds = await AddrDB.prepare(texts, RP.glyphCost); AddrDB.apply(r, texts); } } catch (e) { console.warn('주소 가게', e); }   // const AddrDB 는 window 에 안 붙어서 typeof 로 확인
     try { RP.fixStore(r, texts); } catch (e) { console.warn('상호 글자', e); }
     try { RP.bankSlip(r, texts); } catch (e) { console.warn('은행 전표', e); }
+    try {   // 영수증 전체로 상호 판단: 흐린 글자의 다른 후보와 주소를 함께 맞춰, 둘 다 같은 가게 하나를 가리킬 때만 바꿈
+      const all = lines.concat(heads), txt = all.map(l => l.text).join('\n');
+      const home = StoreJudge.home(ls.get('regions', {}), hist().filter(h => h.cur === 'KRW').map(h => h.store));
+      const ids = addrIds.length ? addrIds : await StoreJudge.files(txt, home);
+      StoreJudge.apply(r, all, RP.glyphCost, ids);
+      const sd = StoreJudge.sidoOf(texts.join('\n')); if (sd.length === 1) { const g = ls.get('regions', {}); g[sd[0]] = (g[sd[0]] || 0) + 1; ls.set('regions', g); }
+    } catch (e) { console.warn('전체 판단', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);

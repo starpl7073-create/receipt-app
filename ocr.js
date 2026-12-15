@@ -199,14 +199,15 @@ const OCR = (() => {
     const out = await rec.run({ [rec.inputNames[0]]: toTensor(x, tw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]) });
     const t = out[rec.outputNames[0]], [, T, C] = t.dims, p = t.data;
     const table = C === chars.length + 2 ? ['', ...chars, ' '] : ['', ...chars];
-    let text = '', last = 0, cs = 0, cn = 0;
+    let text = '', last = 0, cs = 0, cn = 0; const cells = [];   // cells: 글자마다 [글자, 흐리면 다른 후보들, 확신] (judge.js 가 씀)
     for (let i = 0; i < T; i++) {
       let mi = 0, mv = -1;
       for (let j = 0; j < C; j++) { const v = p[i * C + j]; if (v > mv) { mv = v; mi = j; } }
-      if (mi !== 0 && mi !== last) { text += table[mi] || ''; cs += mv; cn++; }
+      if (mi !== 0 && mi !== last) { text += table[mi] || ''; cs += mv; cn++;
+        if ((table[mi] || ' ').trim()) { const z = []; if (mv < 0.97) for (let j = 1; j < C; j++) { const v = p[i * C + j]; if (v > 0.01) z.push([table[j] || '', +v.toFixed(3)]); } cells.push([table[mi], z.sort((a, b) => b[1] - a[1]).slice(0, 8), +mv.toFixed(3)]); } }
       last = mi;
     }
-    return { text, conf: cn ? cs / cn : 0 };
+    return { text, conf: cn ? cs / cn : 0, cs: cells };
   }
 
   // 글자 찾기 + 읽기. 결과 상자는 boxes 로도 돌려줘서 다른 언어 모델로 다시 읽을 때 찾기를 반복하지 않음

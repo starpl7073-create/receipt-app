@@ -28,7 +28,7 @@ const RP = (() => {
     for (const b of boxes) if (!prev.has(b)) { const items = []; for (let q = b; q; q = next.get(q)) items.push(q); rows.push({ items }); }
     const X = Math.min(...boxes.map(b => b.x0));   // 줄 순서는 왼쪽 끝으로 옮겨 놓은 높이로
     for (const r of rows) { const b = r.items[0]; r.cy = L(b) - b._s * (b.x0 - X); }
-    return rows.sort((a, b) => a.cy - b.cy).map(r => ({ text: r.items.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...r.items.map(b => b.conf)) })).filter(l => l.text);
+    return rows.sort((a, b) => a.cy - b.cy).map(r => ({ text: r.items.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...r.items.map(b => b.conf)), cs: r.items.flatMap(b => b.cs || []) })).filter(l => l.text);
   }
   // ---------- 교정 사전
   function applyCorrections(text, corr) {

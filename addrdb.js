@@ -200,6 +200,11 @@ const AddrDB = (() => {
     r.addr_match = mt.how;
     return r;
   }
-  return { prepare, apply, byAddress, matchInLines, parseAddresses, areaSido, ratio, jamo, filesFor, _files: FILES };
+  async function loadSido(names, max = 3e6) {   // 시·도 전체 자료 (너무 크면 안 받음)
+    if (!names.length) return []; await loadIndex();
+    const all = INDEX.f.filter(([s]) => names.some(n => s.includes(n))); if (all.reduce((a, x) => a + x[3], 0) > max) return [];
+    await Promise.all(all.map(x => loadFile(+x[2]))); return all.map(x => +x[2]);
+  }
+  return { loadSido, prepare, apply, byAddress, matchInLines, parseAddresses, areaSido, ratio, jamo, filesFor, _files: FILES };
 })();
 if (typeof module !== 'undefined') module.exports = AddrDB;
