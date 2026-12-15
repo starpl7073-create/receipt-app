@@ -6,9 +6,9 @@ const StoreJudge = (() => {
   function sub(want, cell, glyph) {   // 글자 하나가 다를 때의 값: 후보에 있으면 싸고, 없으면 모양이 비슷한 만큼
     if (want === cell[0]) return [0, true];
     if (!/[가-힣]/.test(want) || !/[가-힣]/.test(cell[0])) return [want.toLowerCase() === cell[0].toLowerCase() ? 0 : 1.6, want.toLowerCase() === cell[0].toLowerCase()];
+    if ((cell[2] ?? 1) >= 0.9) return [1.6, false];   // 또렷하게 읽힌 글자는 다른 글자로 보지 않음 (한 글자만 다른 새 가게 보호)
     const top = cell[1] && cell[1][0] ? cell[1][0][1] : 1, a = (cell[1] || []).find(x => x[0] === want);
     if (a && a[1] >= 0.02) return [Math.min(0.9, 0.2 + 0.25 * Math.log10(Math.max(1, top / a[1]))), true];
-    if ((cell[2] ?? 1) >= 0.9) return [1.6, false];   // 또렷하게 읽힌 글자는 다른 글자로 보지 않음 (한 글자만 다른 새 가게 보호)
     const g = glyph(want, cell[0]); return [g <= 1.5 ? 0.5 + 0.4 * g : 1.6, false];
   }
   function find(pat, cells, glyph) {   // 글줄 안에서 pat 과 가장 잘 맞는 자리 → {cost, seen: 후보에 있던 글자 수, hit: 그대로 맞은 글자 수}

@@ -143,7 +143,7 @@ const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWS
   [/[くく<]\s*ら\s*寿\s*司|kura\s*sushi/i, 'くら寿司'], [/^\s*ル[スツフリ]{1,3}[リソツ]{1,2}[ゾソー]?[ートンツー]{0,2}\s*$/m, 'ルスツリゾート'],
   [/seic[o0e]\s*mart|セイコーマート/i, 'Seicomart'], [/アインズ\s*[&＆]\s*トルペ|\bainz\W?tulpe|ainzotulpe/i, 'アインズ&トルペ'], [/宇佐美|\busam[iu]\b/i, '宇佐美'], [/apollo\s*station/i, 'apollostation'], [/551\s*(?:蓬|ホウライ)/, '551蓬莱'], [/\bnagomi\b/i, 'TAX FREE SHOP 和 NAGOMI'],
   [/\bt?ommy\s*[-.]?\s*[I1]?\s*h[il1]lf[il1]ger/i, 'TOMMY HILFIGER'], [/スシロー|sushiro/i, 'スシロー'], [/吉野家|yoshinoya/i, '吉野家'], [/すき家/, 'すき家'], [/一蘭|ichiran/i, '一蘭'], [/コメダ珈琲/, 'コメダ珈琲店'],
-  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セ[ブフプ]ン\s*[-ー]?\s*イ[レワ][ブフプ]?ン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
+  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セ[ブフプ]ン\s*[-ー]?\s*イ[レワ][ブフプワ]?ン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
   [/ダ[イィ]コクドラッグ/, 'ダイコクドラッグ'], [/マツモトキヨシ|matsumoto\s*kiyoshi/i, 'マツモトキヨシ'], [/サンドラッグ/, 'サンドラッグ'], [/ココカラファイン/, 'ココカラファイン'],
   [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
   [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス|星巴克/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],

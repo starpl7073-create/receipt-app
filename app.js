@@ -13,7 +13,7 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 // ?reset=1 로 열면 이 폰에 남은 영수증 기록·카드 기억·보낼 목록만 지움 (로그인은 유지)
-function localReset() { for (const k of ['hist', 'dict']) localStorage.removeItem(k); try { indexedDB.deleteDatabase('receipt'); } catch (e) {} }
+function localReset() { for (const k of ['hist', 'dict', 'regions']) localStorage.removeItem(k); try { indexedDB.deleteDatabase('receipt'); } catch (e) {} }
 if (new URLSearchParams(location.search).get('reset') === '1') { localReset(); history.replaceState(null, '', location.pathname); }
 document.addEventListener('click', e => {
   if (e.target.id !== 'btnLocalReset') return;
@@ -394,9 +394,10 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   // 다른 나라 영수증: 기본 모델로 잘 안 읽히면 다른 언어 모델로 같은 글자 상자를 다시 읽고, 더 확실한 쪽을 씀
   // 점수 = 확실하게 읽은 글자 수 (모르는 글자는 모델이 건너뛰므로, 숫자만 읽고 확신하는 경우를 걸러냄)
   const len = b => b.text.replace(/\s/g, '').length;
-  const score = bs => bs.reduce((a, b) => a + b.conf * len(b), 0);
-  const avg = bs => { const n = bs.reduce((a, b) => a + len(b), 0); return n ? score(bs) / n : 0; };
-  const cover = bs => { const all = (bs.boxes || bs), e = all.reduce((a, b) => a + (b.x1 - b.x0) / Math.max(1, b.y1 - b.y0), 0); return e ? bs.reduce((a, b) => a + len(b), 0) / e : 1; };   // 상자 길이에 비해 읽은 글자 비율
+  const len0 = b => b.n0 ?? len(b);   // 기울여 읽은 줄은 반듯하게 읽은 값으로 비교 (언어 모델 고르기가 흔들리지 않게)
+  const score = bs => bs.reduce((a, b) => a + (b.s0 ?? b.conf * len(b)), 0);
+  const avg = bs => { const n = bs.reduce((a, b) => a + len0(b), 0); return n ? score(bs) / n : 0; };
+  const cover = bs => { const all = (bs.boxes || bs), e = all.reduce((a, b) => a + (b.x1 - b.x0) / Math.max(1, b.y1 - b.y0), 0); return e ? bs.reduce((a, b) => a + len0(b), 0) / e : 1; };   // 상자 길이에 비해 읽은 글자 비율
   const hangul = bs => bs.reduce((a, b) => a + (b.text.match(/[가-힣]/g) || []).length, 0);
   let best = score(boxes);
   const tryOthers = avg(boxes) < 0.85 || cover(boxes) < 0.6 || (model === 'korean' && hangul(boxes) < 15);

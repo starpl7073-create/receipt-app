@@ -8,7 +8,7 @@ const OCRP = (() => {
   function makeLane() {
     const L = { w: null, wait: new Map(), dead: false, started: null };
     L.start = () => L.started || (L.started = new Promise((ok, no) => {
-      try { L.w = new Worker('ocrworker.js?v=w2'); } catch (e) { no(e); return; }
+      try { L.w = new Worker('ocrworker.js?v=w3'); } catch (e) { no(e); return; }
       const t = setTimeout(() => no(new Error('일꾼 시작 안 됨')), 20000);
       L.w.onmessage = e => {
         const m = e.data;

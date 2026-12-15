@@ -428,7 +428,9 @@ const RP = (() => {
     stores = stores || {};
     if (best && best.total >= 3) {
       const kb = r.bizOk ? stores[r.bizNo] : null;
-      if (kb && sim(best.s, kb) >= 0.4) return [kb, best.src + '+사전보정'];
+      // 스타벅스·우체국처럼 지점이 달라도 사업자번호가 같은 곳: 또렷하게 읽힌 다른 이름이면 사전 이름으로 바꾸지 않음
+      const sure = lines.concat(cands).some(l => l.conf >= 0.85 && strip(l.text).includes(strip(best.s)));
+      if (kb && sim(best.s, kb) >= 0.4 && !(sure && otherBranch(best.s, kb))) return [kb, best.src + '+사전보정'];
       const ch = chainStore(head.map(l => l.text).concat(cands.map(c => c.text)), best.s);
       if (ch) return [ch, '체인사전'];
       const pool = Object.entries(stores).filter(([b]) => !(r.bizOk && r.bizNo !== b));
