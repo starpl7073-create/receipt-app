@@ -11,7 +11,7 @@ const CUR_MARKS = [
   ['GBP', /\bgbp\b|£/i], ['THB', /\bthb\b|฿|\bbaht\b/i], ['VND', /\bvnd\b|₫|\bvnđ\b|\bđ\b|\bund(?=\s*\d{1,3}[,.]\d{3})/i], ['CNY', /\bcny\b|\brmb\b|元|合计/i],
   ['TWD', /\btwd\b|\bnt\$/i], ['HKD', /\bhkd\b|hk\$/i], ['SGD', /\bsgd\b|s\$/i], ['AUD', /\baud\b|a\$/i], ['MYR', /\bmyr\b|\brm\s?\d/i],
   ['IDR', /\bidr\b|\brp\.?\s?\d/i], ['MXN', /\bmxn\b|m\.?n\.?\b|méxico|mexico|\bcdmx\b|\brfc\b/i],
-  ['CAD', /\bcad\b|c\$|canada|whistler|vancouver|toronto|montreal|calgary|banff|\bb\.?c\.?\s*$|\bbc\s+v\d/im],   // $ 보다 먼저
+  ['CAD', /\bcad\b|\bgst\b[\s\S]{0,40}\bpst\b|c\$|canada|whistler|vancouver|toronto|montreal|calgary|banff|\bb\.?c\.?\s*$|\bbc\s+v\d/im],   // $ 보다 먼저
   ['USD', /\$/],
 ];
 const COUNTRY_HINT = [['PHP', /\btin\b|cebu|manila|makati|quezon|philippines|\bbir\b/i], ['USD', /\bsales tax\b|\btip\b|gratuity/i],
@@ -20,18 +20,20 @@ const TOTAL_EN = [[/total\s*amount\s*due|amount\s*due|balance\s*due|grand\s*tota
   [/(?<!zwischen)summe\b|\bgesamt\b|\btotale\b/i, 8],   // 독일어 Summe/Gesamt (Zwischensumme=소계 제외), 이탈리아어 Totale
   [/\btotal\b(?!\s*(items?|qty|quantity|savings?|discount|art[ií]culos))/i, 7], [/合\s*計|合计|お会計|total\s*php|tổng\s*cộng|\btoplam\b/i, 9],
   [/通行料金|駐車料金|運賃|付款|实收|应收|合计金额/, 8],
-  [/金\s*[額额]|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
+  [/pre-?\s*tip\s*am/i, 5], [/金\s*[額额]|\bamount\b(?!\s*due)|\bimporte\b/i, 6],
   [/zwischensumme|\bsub\s*-?\s*total\b|小\s*[計计]/i, 3]];   // 합계 낱말이 안 읽혔을 때만 (세금 포함 나라는 소계 = 합계인 경우가 많음)
 // 합계 낱말이 있어도 합계가 아닌 줄: 받은 돈·거스름·세금 합계 (お預り合計 ¥5,000 을 합계로 잡던 문제)
-const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|\b[o0]\.\s*mwst|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
+const NOT_TOTAL = /預\s*り|釣|税\s*合\s*計|消費税|内税|外税|合\s*[計计]\s*点\s*数|\b[o0]\.\s*m[wu]st|ohne\s*mwst|\bexkl|\bexcl\b/i;   // 세금 뺀 금액 줄(SUMME o. MwSt.)도 제외
 const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리줄 (GR MWST TOTAL MWST) — 금액이 같은 줄에 없으면 건너뜀
 // 글자 인식이 자주 틀리는 합계 낱말 바로잡기: IOTAL→TOTAL, Tota1→Total, TotalCHF→Total CHF, 전각 숫자·쉼표
 const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐−]/g, '-').replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
-  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:言\s*十|十)/g, '合計').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:[言信]\s*十|十)/g, '合計').replace(/^(\s*)小\s+(?=\d+\s*点)/, '$1小計 ').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
   .replace(/鱼(?=萬)/g, '魚')
-  .replace(/^(\s*)(?:[盖蓋]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
+  .replace(/(^|[^A-Za-z])([Tt])ota(?=\s+[$:]?\s*\d)/g, '$1$2otal').replace(/\b[UV]NDZ(?=,\d{3})/g, 'VND 2').replace(/回(?:車云|[転车])?寿司/g, '回転寿司')
+  .replace(/(円)\s*[（(]税込[）)]\s*$/, '$1').replace(/^(\s*)R[LUI]{1,3}SUTSU\s*RESORT/i, '$1RUSUTSU RESORT')
+  .replace(/^(\s*)(?:[盖蓋曾會]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
@@ -68,7 +70,7 @@ const NOT_DATE_LINE = /[区町市村丁番台]|tel|電話|no[.:#]|#|receipt|deta
 const YMD_FIRST = ['JPY', 'CNY', 'TWD', 'KRW'];   // 17/11/22 = 2017년 11월 22일
 function date(lines, cur) {
   const labeled = lines.filter(l => DATE_LABEL.test(l)), rest = lines.filter(l => !DATE_LABEL.test(l) && !NOT_DATE_LINE.test(l));
-  for (const [mode, ls] of [[1, lines], [2, lines], [3, labeled], [3, rest], [4, lines], [5, cur === 'JPY' ? lines : []]]) {
+  for (const [mode, ls] of [[1, lines], [2, lines], [3, labeled], [3, rest], [4, lines], [5, cur === 'JPY' ? lines : []], [6, labeled]]) {
     const r = date1(ls, cur, mode);
     if (r) return r;
   }
@@ -89,6 +91,10 @@ function date1(lines, cur, mode) {
       if (mode === 3 && YMD_FIRST.includes(cur) && b <= 12 && y <= 31) { const yy = a; mo = b; d = y; y = cur === 'JPY' && yy <= 12 ? 2018 + yy : yy; }   // 일본 '6.12.25' = 令和6年
       // 미국·필리핀은 월/일, 그 밖(유럽·중남미·동남아)은 대부분 일/월. 13 이상이면 확정
       else if (a > 12) { d = a; mo = b; } else if (b > 12) { mo = a; d = b; } else if (cur === 'USD' || cur === 'PHP') { mo = a; d = b; } else { d = a; mo = b; }
+    } else if (mode === 6) {   // Departure Date 20250226
+      m = /date\D{0,3}(20\d{2})([01]\d)([0-3]\d)(?!\d)/i.exec(l);
+      if (!m) continue;
+      y = +m[1]; mo = +m[2]; d = +m[3]; end = m.index + m[0].length;
     } else if (mode === 5) {   // 일본 두 자리 연도: '25年1月1日', 주차권 '6.12.25' (令和6年 = 2024)
       m = /(?<!\d)(\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(l) || /^\s*(\d{1,2})\.(\d{1,2})\.(\d{1,2})\s*$/.exec(l);
       if (!m) continue;
@@ -96,7 +102,7 @@ function date1(lines, cur, mode) {
     } else {
       {
         const M = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)';
-        let m2 = new RegExp('(\\d{1,2})\\s*(?:de\\s*)?' + M + '[a-z]*\\.?\\s*(?:de\\s*)?,?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
+        let m2 = new RegExp('(\\d{1,2})[\\s\\-]*(?:de\\s*)?' + M + '[a-z]*\\.?[\\s\\-]*(?:de\\s*)?,?\\s*(20\\d{2}|\\d{2})', 'i').exec(l);
         if (m2) { d = +m2[1]; mo = monIdx(m2[2]); y = +m2[3]; }
         else {
           m2 = new RegExp(M + '[a-z]*\\.?\\s*(\\d{1,2}),?\\s*(20\\d{2}|\\d{2})(?!\\d)', 'i').exec(l);
@@ -137,7 +143,7 @@ const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWS
   [/[くく<]\s*ら\s*寿\s*司|kura\s*sushi/i, 'くら寿司'], [/^\s*ル[スツフリ]{1,3}[リソツ]{1,2}[ゾソー]?[ートンツー]{0,2}\s*$/m, 'ルスツリゾート'],
   [/seic[o0e]\s*mart|セイコーマート/i, 'Seicomart'], [/アインズ\s*[&＆]\s*トルペ|\bainz\W?tulpe|ainzotulpe/i, 'アインズ&トルペ'], [/宇佐美|\busam[iu]\b/i, '宇佐美'], [/apollo\s*station/i, 'apollostation'], [/551\s*(?:蓬|ホウライ)/, '551蓬莱'], [/\bnagomi\b/i, 'TAX FREE SHOP 和 NAGOMI'],
   [/\bt?ommy\s*[-.]?\s*[I1]?\s*h[il1]lf[il1]ger/i, 'TOMMY HILFIGER'], [/スシロー|sushiro/i, 'スシロー'], [/吉野家|yoshinoya/i, '吉野家'], [/すき家/, 'すき家'], [/一蘭|ichiran/i, '一蘭'], [/コメダ珈琲/, 'コメダ珈琲店'],
-  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セブン\s*-?\s*イレ[ブフ]ン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
+  [/family\s*mart|ファミリーマート/i, 'FamilyMart'], [/7\s*-?\s*eleven|セ[ブフプ]ン\s*[-ー]?\s*イ[レワ][ブフプ]?ン/i, 'セブン-イレブン'], [/ministop|ミニストップ/i, 'MINISTOP'],
   [/ダ[イィ]コクドラッグ/, 'ダイコクドラッグ'], [/マツモトキヨシ|matsumoto\s*kiyoshi/i, 'マツモトキヨシ'], [/サンドラッグ/, 'サンドラッグ'], [/ココカラファイン/, 'ココカラファイン'],
   [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
   [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス|星巴克/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],
@@ -173,7 +179,20 @@ function brand(lines) {   // 머리 10줄에서 사전에 있는 브랜드 이�
   return null;
 }
 const LATIN_NAME = /^[A-Za-z][A-Za-z&'.]+(?:\s+[A-Za-z&'.]+){0,3}$/;
+const COMPANY = /(?:株式会社|有限会社|[(（]\s*[株有]\s*[)）]|[㈱㈲])/;
+function special(lines) {   // 이름표가 확실한 상호는 브랜드 사전으로 덮지 않음
+  for (const l of lines) { const m = STORE_LABEL.exec(l); if (m && count(m[1], LETTER) >= 3) return m[1].trim().replace(/\s{2,}/g, ' '); }
+  // 루스츠 리조트(留寿都村) 매장: 큰 로고 → '北海道' → 매장 이름 → 주소 순서. 로고 글자는 못 읽으므로 주소 바로 윗줄을 매장 이름으로
+  const a = lines.slice(0, 9).findIndex(l => /北海道.{0,3}田郡留/.test(l)), h = lines.slice(0, 4).findIndex(l => /^[^ぁ-んァ-ヶ一-龥A-Za-z]*[一—ー-]?\s*北海道[^ぁ-んァ-ヶ一-龥A-Za-z]*$/.test(l));
+  if (h >= 0 && a > h + 1 && count(lines[a - 1], LETTER) >= 3) return 'ルスツリゾート ' + lines[a - 1].trim();
+  const loc = lines.findIndex(l => /^\s*location\s*name\W*$/i.test(l));   // 렌터카 영수증: Location Name 다음 줄
+  if (loc >= 0 && count(lines[loc + 1] || '', LETTER) >= 3) return lines[loc + 1].trim();
+  return '';
+}
 function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (THE TRADING POST / AT WHISTLER)
+  HIT = '';
+  const sp = special(lines);
+  if (sp) return sp;
   let s = store1(lines);
   const c = chain(lines);
   HIT = '';
@@ -193,7 +212,7 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   return s;
 }
 const STORE_LABEL = /(?:加盟店名|merchant\s*name|t[eê]n\s*[dđ][oô]n\s*v[iị])\s*[:：]?\s*(.+)$/i;   // 카드 전표: '加盟店名 JINAIR SALES JAPAN'
-const NOT_STORE = /様\s*$|payment\s*has|received|^\s*amount\b|american\s*e?x?press|unionpa|mastercard|diners\s*club|\bjcb\b|^\s*merchant\s*$|定休日|営業時間|https?:|検索|車両番号|^\s*領\s*収|^\s*paid\s*$|\bgmo\b|financial\s*ga|^\s*welcome\b|结账单|guest\s*copy|merchant\s*no|お買い?上げ|ありがと|[輸輪]出確認|返品|お取替|できません|。\s*$|please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
+const NOT_STORE = /様\s*$|領\s*[収收]\s*[証证書书]|card\s*net|[fi]?inanc?[a-z]*\s*ga|^\s*r\s*e\s*c\s*e\s*i\s*p\s*t|現・チ・ク|payment\s*has|received|^\s*amount\b|american\s*e?x?press|unionpa|mastercard|diners\s*club|\bjcb\b|^\s*merchant\s*$|定休日|営業時間|https?:|検索|車両番号|^\s*領\s*収|^\s*paid\s*$|\bgmo\b|financial\s*ga|^\s*welcome\b|结账单|guest\s*copy|merchant\s*no|お買い?上げ|ありがと|[輸輪]出確認|返品|お取替|できません|。\s*$|please|keep your|receipt|thank|welcome|売上票|お客様控|クレジット|ご利用|専門店\s*$|ステーション\s*$|^carta|acquisto|^scontrino/i;   // 업종 표어(牛カツ専門店), 이탈리아 카드 전표 제목(CARTA ... ACQUISTO)   // 머리에 찍힌 안내문·전표 제목
 function store1(lines) {
   for (const l of lines) { const m = STORE_LABEL.exec(l); if (m && count(m[1], LETTER) >= 3) return m[1].trim().replace(/\s{2,}/g, ' '); }
   for (let l of lines.slice(0, 6)) {
@@ -202,13 +221,51 @@ function store1(lines) {
     if (/\b(min|sn|tr#|tin|invoice|cashier|or no|pos|rfc)\b|^\W*[A-Z]{1,4}\s*[#:]/i.test(l) || count(l, /\d/g) > count(l, /[A-Za-z]/g)) continue;
     let s = l.replace(/operated\s*by:?.*?\b(inc|corp|corporation|ltd|co|llc)\b\.?,?/i, ' ').replace(/^[\s*\-=#,]+|[\s*\-=#,]+$/g, '');
     if (/operated by|branch|avenue|street|st\.|road|rd\.|blvd|\bcity\b|\btel\b|phone|\btin\b|\bvat\b|\breg\b|\d{3}-\d{3}|calle|col\.|c\.p\.|sucursal|北海道(?!\s*[一-龥]{1,4}\s*$)|東京都|大阪府|[都道府県市町村区]\S*\d|番地|丁目|〒|登録番号|納品書|領収|credit card|sales slip/i.test(s)) continue;
-    if (count(s, LETTER) >= 3) return s.replace(/\s{2,}/g, ' ');
+    if (count(s, LETTER) >= 3) {
+      const nx = (lines[lines.findIndex(x => x.includes(s)) + 1] || '').trim();
+      if (s === '回転寿司' && /^[ァ-ヶー]{3,10}$/.test(nx)) return s + nx;   // 업종 이름 다음 줄이 진짜 이름
+      return s.replace(/\s{2,}/g, ' ');
+    }
+  }
+  for (const l of lines) if (COMPANY.test(l)) {   // 머리에 이름이 없으면 (주)○○ 줄: 택시·주차장 영수증은 회사 이름이 맨 아래
+    const s = l.replace(/(株式会社|有限会社).*$/, (m, c, i) => i > 1 ? '' : m).replace(COMPANY, '').replace(/本社.*$/, '').trim();
+    if (count(s, LETTER) >= 3 && !/\d{3}/.test(s)) return s;
   }
   return storeFromWeb(lines);
 }
 // 소수점 없는 통화(엔 등)는 '17.280' 의 점이 천 단위 → 17,280 (점을 소수점으로 읽어 17.28 이 되던 문제)
 const clean = (l, nodec) => (nodec ? l.replace(/(\d)\.(\d{3})(?!\d)/g, '$1,$2') : l)
   .replace(/(\d),(\d{2})(?![\d,])/g, '$1.$2').replace(/(\d),\s+(\d{3})(?!\d)/g, '$1,$2').replace(/(\d)\s*\.?-\s*$/, '$1');   // ￥2,350- / ¥66,500.-
+
+// 합계를 못 찾았거나 앞뒤가 안 맞을 때 영수증 안의 다른 금액으로 되짚기 (2026-12-15, 실제 영수증 80장 검사에서 나온 원인)
+const key = v => String(v).replace('.', '');
+const lineNum = l => { const m = MONEY_END.exec(l.replace(/[)）]\s*$/, '')); return m ? num(m[1]) : null; };
+const near = (a, b) => Math.abs(a - b) < 0.011;
+function fixTotal(lines, total, cur) {
+  const pick = re => { const l = lines.find(x => re.test(x) && lineNum(x) > 0); return l ? lineNum(l) : null; };
+  const net = pick(/net\s*total|\bsub\s*-?\s*total\b/i), tip = pick(/^\W*t[i1]p\b/i);
+  if (net && tip) {   // 소계 + 팁 = 합계: $ 를 9 로 읽은 9149.38, 잘려 읽힌 38
+    const w = Math.round((net + tip) * 100) / 100;
+    if (total == null || total < net || (!near(total, w) && key(total).endsWith(key(w)))) return w;
+  }
+  if (cur === 'JPY' && total) {
+    const sub = pick(/小\s*[計计]/), tax = pick(/税\s*[額额]/);
+    if (sub && tax && sub + tax > total && key(sub + tax).endsWith(key(total)) && near(tax, Math.floor(sub * 0.1))) return sub + tax;   // 1,760 의 앞자리가 빠져 760
+    const all = new Set(lines.map(lineNum).filter(v => v > 0));   // 줄이 밀려 세금이 합계 줄에 온 경우: 1,637 + 163 = 1,800
+    for (const b of all) if (b > total * 9 && all.has(b - total) && (Math.abs(total - b / 11) <= 1 || Math.abs(total - b * 8 / 108) <= 1)) return b;
+  }
+  if (total != null) return total;
+  for (let i = 1; i < lines.length; i++) if (/(?:通行|駐車)料金|運賃/.test(lines[i]) && lineNum(lines[i]) == null && /^\s*[\d,]+\s*$/.test(lines[i - 1])) return num(lines[i - 1]);   // 금액이 이름표 윗줄로 읽힘
+  // 통화 표시가 붙은 금액: 하나뿐이거나(표·카드 전표), 두 번 이상 찍힌 가장 큰 금액
+  const seen = new Map(), re = new RegExp('(?:[¥$€]|' + cur + ')\\s*(' + NUM + ')(?![\\d.,]*\\d)|(?<![\\d.,])(' + NUM + ')\\s*円', 'ig');
+  for (const l of lines) {
+    if (/預\s*り|[釣药]|税|change|cash|change|zur[üu]ck/i.test(l)) continue;
+    for (const m of l.matchAll(re)) { const v = num(m[1] || m[2]); if (v > 0) seen.set(v, (seen.get(v) || 0) + 1); }
+  }
+  if (seen.size === 1) return [...seen.keys()][0];
+  const twice = [...seen].filter(([, n]) => n >= 2).map(([v]) => v), mx = Math.max(0, ...seen.keys());
+  return twice.includes(mx) ? mx : null;
+}
 
 function parse(rawLines) {
   const fixed = rawLines.map(fixOcr), cur = currencyOf(fixed.join('\n')) || 'USD';
@@ -223,7 +280,9 @@ function parse(rawLines) {
     if (NOT_TOTAL.test(l)) return;
     if (!MONEY_END.exec(l) && TAX_HEAD.test(l)) return;
     if (cur === 'CHF' && /\beuro?\b|€/i.test(l) && !/chf/i.test(l)) return;   // 스위스 영수증의 유로 환산 합계
-    for (const [re, w0] of TOTAL_EN) {
+    const noTax = /税\s*[抜技拔]/.test(l);
+    for (const [re, wt] of TOTAL_EN) {
+      const w0 = noTax ? 2 : wt;   // 세금 뺀 합계(税抜合計)는 다른 합계가 전혀 없을 때만
       if (!re.test(l)) continue;
       const same = MONEY_END.exec(l) || new RegExp('(?:合\\s*計|\\btotal\\b)\\s*[:：]?\\s*[¥$]?\\s*(' + NUM + ')(?=\\s+[^\\d\\s][^\\d]*$)', 'i').exec(l)
         || new RegExp('合\\s*計\\s*[:：]?\\s*¥\\s*(' + NUM + ')(?=\\s*[(（]?\\s*¥)').exec(l);   // 合計 ¥539 ¥39) : 뒤 ¥는 괄호 속 소비세   // 금액 뒤 잡티(合計 2,730 担)
@@ -246,6 +305,7 @@ function parse(rawLines) {
     const mm = MONEY_END.exec(l), s = mm ? num(mm[1]) : null;
     if (s && s > r.total && String(s).replace('.', '').endsWith(String(r.total).replace('.', ''))) { r.total = s; break; }
   }
+  r.total = fixTotal(lines, r.total, cur);
   for (const l of lines) {   // 세금 줄 (면세·과세대상·영세율 줄은 제외)
     if (/\b(vat|tax|gst|iva|mwst|ust|tva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
       const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.vat = num(mm[1]); break; }

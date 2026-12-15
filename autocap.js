@@ -26,7 +26,7 @@ const AutoCap = (() => {
     const px = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
     if (minCh) for (let i = 0; i < w * h; i++) g[i] = Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
     else for (let i = 0; i < w * h; i++) g[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
-    return { g, w, h };
+    return { g, w, h, px };
   }
   function otsu(g) {
     const hist = new Float64Array(256);
@@ -41,19 +41,19 @@ const AutoCap = (() => {
     }
     return th;
   }
-  function morph(m, w, h, r, isMax) {   // 정사각 최대/최소 (가장자리는 안쪽만)
+  function morph(m, w, h, r, isMax) {   // 정사각 최대/최소 (가장자리는 안쪽만). 창 안의 1 개수를 이어 세어 r 이 커도 빠름
     let src = m, out;
     for (let pass = 0; pass < 2; pass++) {
       out = new Uint8Array(w * h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        let v = isMax ? 0 : 1;
-        for (let d = -r; d <= r; d++) {
-          const xx = pass ? x : x + d, yy = pass ? y + d : y;
-          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          const s = src[yy * w + xx];
-          if (isMax ? s : !s) { v = isMax ? 1 : 0; break; }
+      const L = pass ? h : w, M = pass ? w : h, st = pass ? w : 1, sm = pass ? 1 : w;
+      for (let k = 0; k < M; k++) {
+        let c = 0; const o = k * sm;
+        for (let i = 0; i < Math.min(r, L); i++) c += src[o + i * st];
+        for (let i = 0; i < L; i++) {
+          if (i + r < L) c += src[o + (i + r) * st];
+          if (i - r - 1 >= 0) c -= src[o + (i - r - 1) * st];
+          out[o + i * st] = isMax ? (c > 0 ? 1 : 0) : (c === Math.min(L - 1, i + r) - Math.max(0, i - r) + 1 ? 1 : 0);
         }
-        out[y * w + x] = v;
       }
       src = out;
     }
@@ -202,50 +202,132 @@ const AutoCap = (() => {
       if (x > 0) tryq(p - 1); if (x < w - 1) tryq(p + 1); if (y > 0) tryq(p - w); if (y < h - 1) tryq(p + w); }
     return { m, n };
   }
-  // 종이(영수증) 찾기: 밝기 기준을 여러 단계로 나눠 보고, 사각형에 가깝고 화면 가장자리에 덜 붙은 덩어리 중 가장 큰 것을 고름
-  // (그림자 진 종이는 낮은 기준에서, 밝은 책상 위 종이는 높은 기준에서 잡힘)
+  // 네모의 변마다 '진짜 종이 테두리'인지: 변을 따라 안쪽과 바깥쪽 색을 비교해, 안쪽이 더 밝거나 색이 다른 곳의 비율
+  // (격자 매트·책상으로 번진 네모는 변 양쪽이 같은 배경이라 낮게 나옴). 화면 끝에 닿은 변은 확인할 수 없어 0.8 로 봄
+  const BORDER = 0.8;
+  function edgeSupport(G, C, q) {
+    const { g, w, h } = G, { cr, cb } = C, out = [];
+    const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    for (let k = 0; k < 4; k++) {
+      const a = q[k], b = q[(k + 1) % 4], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      let nx = -dy / len, ny = dx / len; if ((cx - a[0]) * nx + (cy - a[1]) * ny < 0) { nx = -nx; ny = -ny; }   // 안쪽 방향
+      let ok = 0, n = 0;
+      for (let i = 0; i < 24; i++) {
+        const t = 0.06 + 0.88 * i / 23, x = a[0] + dx * t, y = a[1] + dy * t;
+        const side = s => { let m = 0, r = 0, bl = 0, c = 0; for (const d of [2.5, 4, 5.5]) { const xx = Math.floor(x + nx * d * s), yy = Math.floor(y + ny * d * s); if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const p = yy * w + xx; if (g[p] > m) m = g[p]; r += cr[p]; bl += cb[p]; c++; } return c ? [m, r / c, bl / c] : null; };
+        const A = side(1), B = side(-1); n++;
+        if (!B || !A) { ok += BORDER; continue; }
+        const dc = Math.abs(A[1] - B[1]) + Math.abs(A[2] - B[2]);
+        if (dc > 0.035) ok++;
+        else if (A[0] - B[0] > 12) ok += dc < 0.025 && B[0] > A[0] * 0.5 ? 0.75 : 1;   // 색은 같고 조금 어두워지기만 한 경계 = 그림자일 수 있음
+      }
+      out.push(ok / n);
+    }
+    return out;
+  }
+  const skew = (a, b, c, d) => { const t = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(d[1] - c[1], d[0] - c[0])) * 180 / Math.PI % 360; return Math.min(t, 360 - t); };   // 두 변이 벌어진 각도
+  // 그림자에서 끊긴 네모 늘리기: 한 변의 양 끝에서 이웃 두 변을 그대로 이어 가며, 안쪽이 종이 색이고 바깥과 뚜렷이 다른 동안 계속 늘림.
+  // 종이가 정말 이어질 때만 양옆 테두리도 이어지므로, 배경으로는 늘어나지 않는다
+  function extend(G, C, q) {
+    const { g, w, h } = G, { cr, cb, cd } = C; q = q.map(p => p.slice());
+    const at = (x, y) => { x = Math.floor(x); y = Math.floor(y); return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x; };
+    const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    let any = false;
+    for (let k = 0; k < 4; k++) {
+      const run = (from, p) => {   // from→p 방향으로 p 를 지나 계속
+        const dx = p[0] - from[0], dy = p[1] - from[1], len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+        let nx = -uy, ny = ux; if ((cx - p[0]) * nx + (cy - p[1]) * ny < 0) { nx = -nx; ny = -ny; }
+        let good = 0, miss = 0, hit = 0;
+        for (let s = 1; s < 400; s++) {
+          const x = p[0] + ux * s, y = p[1] + uy * s; if (at(x, y) < 0) { if (miss < 6) good = s; break; }
+          let m = 0, b = 0, ok = false, nin = 0, r1 = 0, b1 = 0, r2 = 0, b2 = 0, no = 0;
+          for (const d of [2.5, 4, 5.5]) { const i = at(x + nx * d, y + ny * d), o = at(x - nx * d, y - ny * d);
+            if (i >= 0) { if (g[i] > m) m = g[i]; if (cd[i] < 0.045) nin++; r1 += cr[i]; b1 += cb[i]; } if (o >= 0) { if (g[o] > b) b = g[o]; r2 += cr[o]; b2 += cb[o]; no++; } }
+          if (no === 3 && nin >= 2 && m > 45) ok = m - b > 12 || Math.abs(r1 - r2) / 3 + Math.abs(b1 - b2) / 3 > 0.035;
+          if (ok) { good = s; miss = 0; hit++; } else if (++miss > 9) break;
+        }
+        return hit > good * 0.8 ? [p[0] + ux * good, p[1] + uy * good, good] : [p[0], p[1], 0];
+      };
+      // 이 변이 그림자 경계 같을 때만: 바깥도 종이 색이고 아주 어둡지는 않음 (진짜 종이 끝이면 늘리지 않음)
+      { const a = q[k], b = q[(k + 1) % 4], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1; let nx = -dy / len, ny = dx / len, sh = 0, n = 0; if ((cx - a[0]) * nx + (cy - a[1]) * ny < 0) { nx = -nx; ny = -ny; }
+        for (let i = 0; i < 24; i++) { const t = 0.06 + 0.88 * i / 23, x = a[0] + dx * t, y = a[1] + dy * t; let A = 0, B = 0, pc = 0; for (const d of [2.5, 4, 5.5]) { const u = at(x + nx * d, y + ny * d), v = at(x - nx * d, y - ny * d); if (u >= 0 && g[u] > A) A = g[u]; if (v >= 0) { if (g[v] > B) B = g[v]; if (cd[v] < 0.06) pc++; } } n++; if (pc >= 2 && B > A * 0.35) sh++; }
+        if (sh < n * 0.35) continue; }
+      const a = run(q[(k + 3) % 4], q[k]), b = run(q[(k + 2) % 4], q[(k + 1) % 4]);
+      const off = (p, r) => skew(p, r, q[(k + 3) % 4], q[(k + 2) % 4]);   // 맞은편 변과 벌어진 각도: 늘린 뒤 더 비뚤어지면 배경을 따라간 것
+      if (Math.max(a[2], b[2]) > 5 && Math.min(a[2], b[2]) > 0 && off(a, b) <= off(q[k], q[(k + 1) % 4]) + 3) { q[k] = [a[0], a[1]]; q[(k + 1) % 4] = [b[0], b[1]]; any = true; }
+    }
+    // 한 변만 비스듬히(12도 넘게) 잘렸으면, 맞은편 변과 나란한 선으로 바꿔 보고 네 변 모두 진짜 테두리일 때만 받아들임
+    for (let k = 0; k < 4; k++) {
+      const a = q[k], b = q[(k + 1) % 4], c = q[(k + 2) % 4], d = q[(k + 3) % 4]; if (skew(a, b, d, c) <= 12) continue;
+      const vx = c[0] - d[0], vy = c[1] - d[1]; let bq = null, ba = area4(q);
+      for (const side of [0, 1]) {   // a 를 지나는 선 → 변 bc 와 만나는 점 / b 를 지나는 선 → 변 ad 와 만나는 점
+        const p = side ? b : a, u = side ? d : c, v = side ? a : b, ex = v[0] - u[0], ey = v[1] - u[1], det = vx * -ey + vy * ex; if (Math.abs(det) < 1e-6) continue;
+        const t = ((u[0] - p[0]) * -ey + (u[1] - p[1]) * ex) / det, r = [p[0] + t * vx, p[1] + t * vy];
+        if (r[0] < -2 || r[1] < -2 || r[0] > w + 2 || r[1] > h + 2) continue;
+        const n = q.slice(); n[side ? k : (k + 1) % 4] = r; const ar = area4(n);
+        if (ar > ba && Math.min(...edgeSupport(G, C, n)) >= 0.78) { ba = ar; bq = n; }
+      }
+      if (bq) { q = bq; any = true; }
+    }
+    return any ? q : null;
+  }
+  // 네모와 종이 덩어리가 겹치는 정도 (겹친 넓이 / 합친 넓이)
+  function quadFit(mask, n, w, h, q) {
+    let inq = 0, both = 0;
+    for (let y = 0; y < h; y++) {
+      let x0 = 1e9, x1 = -1e9; const yy = y + 0.5;
+      for (let k = 0; k < 4; k++) { const a = q[k], b = q[(k + 1) % 4]; if ((a[1] <= yy) === (b[1] <= yy)) continue; const x = a[0] + (yy - a[1]) * (b[0] - a[0]) / (b[1] - a[1]); if (x < x0) x0 = x; if (x > x1) x1 = x; }
+      for (let x = Math.max(0, Math.ceil(x0 - 0.5)); x <= Math.min(w - 1, Math.floor(x1 - 0.5)); x++) { inq++; if (mask[y * w + x]) both++; }
+    }
+    return both / Math.max(1, n + inq - both);
+  }
+  // 종이(영수증) 찾기: 밝기 기준 여러 단계 + 종이 색(그림자가 져도 색은 그대로) + 가운데에서 넓혀 가기로 후보를 만들고,
+  // 네모에 잘 맞고 네 변이 실제 종이 테두리인 것 중 큰 것을 고름. 번진 후보가 크다는 이유만으로 뽑히지 않게 한다
   function findPaper(G) {
-    const { g, w, h } = G, N = w * h;
-    const ths = new Set([otsu(g)]);
-    for (let t = 60; t <= 245; t += 18) ths.add(t);
-    const cands = [], masks = [];
-    for (const th of ths) {
-      let m = new Uint8Array(N), on = 0; for (let i = 0; i < N; i++) if (g[i] > th) { m[i] = 1; on++; }
-      if (on < N * 0.04 || on > N * 0.95) continue;   // 너무 적거나 화면 전체면 볼 필요 없음
-      if (masks.length && Math.abs(on - masks[masks.length - 1][3]) < N * 0.01) continue;   // 앞 기준과 거의 같음
-      masks.push([th, m, true, on]);
+    const { g, w, h, px } = G, N = w * h;
+    // 밝기와 상관없는 색 비율
+    const cr = new Float32Array(N), cb = new Float32Array(N), mx = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2], s = r + gg + b + 1; cr[i] = r / s; cb[i] = b / s; mx[i] = Math.max(r, gg, b); }
+    // 가운데 부근 밝은 점들의 색 = 종이 색
+    const cen = []; for (let y = Math.round(h * .3); y < h * .7; y += 2) for (let x = Math.round(w * .35); x < w * .65; x += 2) cen.push(y * w + x);
+    const cl = gclose(g, w, h, Math.max(2, Math.round(Math.min(w, h) / 50)));   // 글자를 지운 밝기
+    cen.sort((a, b) => cl[b] - cl[a]);
+    const med = (A, L) => L.map(i => A[i]).sort((a, b) => a - b)[L.length >> 1], hi = cen.slice(0, Math.max(1, cen.length >> 1)), dk = cen.slice(Math.floor(cen.length * 0.8));
+    const pr = med(cr, hi), pb = med(cb, hi); let vr = med(cr, dk) - pr, vb = med(cb, dk) - pb;   // 그림자 진 종이는 색이 조금 푸르거나 누레짐: 밝은 종이 색 ↔ 그늘 종이 색 사이를 모두 종이로 봄
+    if (Math.abs(vr) + Math.abs(vb) > 0.10) vr = vb = 0;
+    const vv = vr * vr + vb * vb, cd = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const a = cr[i] - pr, b = cb[i] - pb, t = vv > 1e-9 ? Math.min(1, Math.max(0, (a * vr + b * vb) / vv)) : 0; cd[i] = Math.abs(a - t * vr) + Math.abs(b - t * vb); }
+    const masks = [], add = f => { const m = new Uint8Array(N); let on = 0; for (let i = 0; i < N; i++) if (f(i)) { m[i] = 1; on++; } if (on < N * 0.04 || on > N * 0.97 || masks.some(q => q[1] === on)) return; masks.push([m, on]); };
+    const ths = new Set([otsu(g)]); for (let t = 60; t <= 245; t += 18) ths.add(t);
+    for (const th of ths) add(i => g[i] > th);
+    for (const tc of [0.018, 0.032, 0.05]) for (const lo of [45, 85, 125]) add(i => mx[i] > lo && cd[i] < tc);
+    for (const tol of [5, 9]) { const done = []; for (const [fx, fy] of [[.5, .5], [.5, .38], [.5, .62], [.4, .5], [.6, .5]]) {
+      const sd = Math.round(fy * (h - 1)) * w + Math.round(fx * (w - 1)); if (done.some(m => m[sd])) continue;
+      const r = grow(cl, w, h, sd, tol); done.push(r.m); if (r.n < N * 0.04 || r.n > N * 0.97) continue; masks.push([r.m, r.n]); } }
+    const C = { cr, cb, cd }, seen = new Set(); let best = null, bs = -1;
+    for (const [m0] of masks) {
+      const c = morph(morph(m0, w, h, 2, true), w, h, 2, false);   // 닫기 (글자 사이 메움)
+      for (const r of [1, 4]) {   // 열기: 1 = 잡티만, 4 = 격자 선·옆 물건과 가늘게 이어진 곳까지 끊기
+        const b = blobOf(morph(morph(c, w, h, r, false), w, h, r, true), w, h);
+        if (!b || b.n < N * 0.04 || seen.has(b.n)) continue; seen.add(b.n);
+        if (Math.sqrt(b.n / N) <= bs) continue;   // 아무리 좋아도 지금 것을 못 이기면 계산 생략
+        const s = shape(G, b.mask, b.n); if (!s) continue;
+        const q = s.quad.map(p => [p[0] * w, p[1] * h]), fit = quadFit(b.mask, b.n, w, h, q); if (fit < 0.6) continue;
+        const e = edgeSupport(G, C, q), es = (e[0] + e[1] + e[2] + e[3]) / 4, lo = Math.min(...e), sk = Math.max(skew(q[0], q[1], q[3], q[2]), skew(q[1], q[2], q[0], q[3])), nt = Object.values(s.touch).filter(Boolean).length;
+        const score = fit * fit * es * es * (0.4 + 0.6 * lo) * Math.sqrt(s.frac) * (nt === 4 || s.frac > 0.82 ? 0.15 : nt === 3 ? 0.5 : 1) * (sk > 12 ? 0.65 : 1);
+        if (score > bs) { bs = score; best = s; best.rect = fit; }
+      }
     }
-    // 넓혀 가기 후보: 글자를 지운 그림에서, 가운데 부근 밝은 점 몇 곳에서 시작
-    const cl = gclose(g, w, h, Math.max(2, Math.round(Math.min(w, h) / 50)));
-    const seeds = [];
-    for (const [fx, fy] of [[.5, .5], [.5, .38], [.5, .62], [.4, .5], [.6, .5]]) { const x = Math.round(fx * (w - 1)), y = Math.round(fy * (h - 1)); seeds.push(y * w + x); }
-    for (const tol of [5, 9]) { const done = []; for (const sd of seeds) {
-      if (done.some(m => m[sd])) continue;   // 이미 같은 덩어리
-      const r = grow(cl, w, h, sd, tol); done.push(r.m); if (r.n < N * 0.04 || r.n > N * 0.95) continue;
-      masks.push([tol, r.m, false]);
-    } }
-    for (const [th, m0, isTh] of masks) {
-      let m = m0;
-      m = morph(morph(m, w, h, 2, true), w, h, 2, false);   // 닫기 (글자 사이 메움)
-      m = morph(morph(m, w, h, 1, false), w, h, 1, true);   // 열기 (가는 잡티·배경 무늬 연결 끊기)
-      const b = blobOf(m, w, h); if (!b || b.n < N * 0.04) continue;
-      // 빠른 1차 점수: 볼록 껍질 대비 채움(사각형이면 1에 가까움), 가장자리 닿은 수
-      let x0 = w, y0 = h, x1 = 0, y1 = 0; const B = [];
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!b.mask[i]) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || !b.mask[i - 1] || !b.mask[i + 1] || !b.mask[i - w] || !b.mask[i + w]) B.push([x + .5, y + .5]); }
-      const Hh = hull(B); let ha = 0; for (let i = 0; i < Hh.length; i++) { const p = Hh[i], r = Hh[(i + 1) % Hh.length]; ha += p[0] * r[1] - r[0] * p[1]; } ha = Math.abs(ha) / 2;
-      const nt = (y0 <= 1) + (y1 >= h - 2) + (x0 <= 1) + (x1 >= w - 2), frac = b.n / N;
-      cands.push({ th, isTh, b, solid: ha ? b.n / ha : 0, nt, frac });
-    }
-    if (!cands.length) return null;
-    const good = c => c.solid > 0.9 && c.nt <= 1 && c.frac < 0.92;
-    const pre = cands.filter(good).sort((a, b) => b.frac - a.frac);
-    const pick = (pre.length ? pre : cands.slice().sort((a, b) => (b.solid * (b.nt >= 3 ? .3 : 1)) - (a.solid * (a.nt >= 3 ? .3 : 1)))).slice(0, 2);
-    let best = null, bs = -1;
-    for (const c of pick) {
-      const s = shape(G, c.b.mask, c.b.n); if (!s) continue;
-      const score = (s.rect > 0.88 ? 1 : s.rect) * s.frac;
-      if (score > bs) { bs = score; best = s; }
+    if (best) {
+      const q0 = best.quad.map(p => [p[0] * w, p[1] * h]), q = extend(G, C, q0);
+      if (q && edgeSupport(G, C, q).sort((a, b) => b - a)[2] >= 0.78) {   // 늘린 변 말고 나머지 세 변은 진짜 테두리여야 함   // 늘린 네모 안을 종이로 보고 모양 정보를 다시 계산
+        const m = new Uint8Array(N); let n = 0;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let c = false; for (let i = 0, j = 3; i < 4; j = i++) { const a = q[i], b = q[j]; if ((a[1] > y + .5) !== (b[1] > y + .5) && x + .5 < (b[0] - a[0]) * (y + .5 - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } if (c) { m[y * w + x] = 1; n++; } }
+        const s = n ? shape(G, m, n) : null;
+        if (s && s.frac > best.frac * 1.03) { s.rect = best.rect; best = s; }
+      }
+      // 네 변이 다 확실할 때만 사진을 펴게 함 (photofix.flatten 은 sq 0.9 미만이면 펴지 않음): 그림자에서 반만 잡힌 채로 잘라 내지 않게
+      best.sq = Math.min(...edgeSupport(G, C, best.quad.map(p => [p[0] * w, p[1] * h]))) >= 0.78 && best.frac >= 0.185 ? best.rect : Math.min(0.5, best.rect);   // 화면의 18.5% 보다 작은 종이는 일부만 잡혔을 수 있어 자르지 않음
     }
     return best;
   }

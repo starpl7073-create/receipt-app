@@ -47,7 +47,23 @@ const RP = (() => {
     s = s.replace(/(\d{1,3})\s+[.,]\s*(\d{3})(?!\d)/g, '$1,$2');
     s = s.replace(/(?<![\d.])(\d{1,3})\.(\d{3})\.(\d{3})(?![\d.])/g, '$1,$2,$3');
     s = s.replace(/(?<![\d.])(\d{1,3})\.(\d{3})(?![\d.])/g, '$1,$2');
+    s = s.replace(/(?<![\d:.,\-])(\d{1,3}):(\d{3})(?=\s*(?:원|$))/g, '$1,$2');   // 34:000 -> 34,000 (쉼표를 쌍점으로 읽음. 시각은 뒤가 두 자리)
     return s;
+  }
+  // 가까이 찍힌 세 금액이 공급가 + 부가세 = 합계 이고 부가세가 합계의 1/11 → [공급가, 부가세, 합계]. 서로 다른 답이 나오면 null (PC 와 같음)
+  // '50,0008'·'55, 0001' 처럼 끝의 '원'을 숫자로 읽은 것도 떼고 봄 (세 금액이 맞아떨어질 때만 쓰므로 안전)
+  function vatTriple(lines) {
+    const vals = [];
+    lines.forEach((l, i) => {
+      if (/\d{3}-\d{2}-\d{5}|\d{2,4}-\d{3,4}-\d{4}/.test(l)) return;
+      for (const m of l.matchAll(/(?<![\d,.])(\d{1,3})((?:,\d{3})+)(?!\d)/g)) vals.push([i, parseInt(m[1] + m[2].replace(/,/g, ''), 10)]);
+      for (const m of l.matchAll(/(?<![\d,.])(\d{1,3}),\s?(\d{3})\d(?!\d)/g)) vals.push([i, parseInt(m[1] + m[2], 10)]);
+      for (const m of l.matchAll(/(?<![\d,.\-/:])([1-9]\d{2})(?=\s*원)/g)) vals.push([i, parseInt(m[1], 10)]);
+    });
+    const hit = new Map();
+    for (const [i, a] of vals) for (const [j, v] of vals)
+      if (a >= 900 && j >= i && j - i <= 4 && Math.abs(v - (a + v) / 11) <= 1 && vals.some(([k, t]) => t === a + v && k >= i && k <= j + 4)) hit.set(a + '/' + v, [a, v, a + v]);
+    return hit.size === 1 ? [...hit.values()][0] : null;
   }
   function numbers(line) {
     const out = [], re = /-?\d{1,3}(?:,\d{3})+(?!\d)|-?\d+/g; let m;
@@ -204,6 +220,10 @@ const RP = (() => {
       if (lines.some(l => numbers(l).some(n => priceTok(n) && n.value === want))) r.total = want;
     }
     if (tri && (r.total == null || r.total === tri.total)) { r.total = tri.total; r.supply = tri.supply; r.vat = tri.vat; }
+    if (!tri || r.total !== tri.total) {
+      const vt = tri ? [tri.supply, tri.vat, tri.total] : vatTriple(lines);
+      if (vt && (r.total == null || r.total < 100 || r.total === vt[0])) [r.supply, r.vat, r.total] = vt;   // 합계를 못 찾았거나 말이 안 되는 값, 또는 공급가를 합계로 고른 경우만
+    }
     // 같은 합계가 두 번 이상 찍혔거나 공급가+부가세와 맞음 → 품목 없는 카드 전표도 금액을 믿을 수 있음
     r.totalSure = r.total != null && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= 1));
     const maker = lines.some(l => /(상품명|제품명|품명|약품명)\/?(제약|제조)/.test(strip(l)));   // 약국: 품목 이름 줄 다음에 '제약사 단가 수량 금액'
