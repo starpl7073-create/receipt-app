@@ -6,28 +6,72 @@ const RP = (() => {
   // ---------- 상자 -> 줄
   // 같은 줄 찾기: 상자마다 잰 기울기(k)와 양 끝 높이(yl, yr)로 옆 상자가 있을 높이를 어림해서 이어 붙인다.
   // (영수증이 휘거나 기울면 한 줄의 왼쪽·오른쪽 높이가 줄 간격만큼 어긋나, 가운데 높이만 보면 위아래 줄이 섞임. 2026-12-10)
+  // 휜 종이: 기울기 k = a + b·x + c·y 를 긴 글자 상자들로 맞춤. 상자를 하나씩 빼고 맞혀 봐서 지금 방식(가까운 상자들의 가운데값)보다
+  // 뚜렷이 잘 맞을 때만 돌려주고, 아니면 null (평평한 영수증은 그대로). 2026-12-15
+  function bendOf(boxes) {
+    const P = boxes.filter(b => b.yl != null && b.k && b.x1 - b.x0 > 3 * Math.min(b.th || 1e9, b.y1 - b.y0)).map(b => ({ x: (b.x0 + b.x1) / 2, y: (b.yl + b.yr) / 2, k: b.k, w: Math.min(6, (b.x1 - b.x0) / (b.y1 - b.y0)) }));
+    if (P.length < 12) return null;
+    const X0 = Math.min(...boxes.map(b => b.x0)), W = Math.max(1, Math.max(...boxes.map(b => b.x1)) - X0), Y0 = Math.min(...boxes.map(b => b.y0)), H = Math.max(1, Math.max(...boxes.map(b => b.y1)) - Y0);
+    for (const p of P) { p.u = (p.x - X0) / W - 0.5; p.v = (p.y - Y0) / H - 0.5; }
+    const us = P.map(p => p.u).sort((a, b) => a - b), lo = us[Math.floor(us.length * 0.1)], hi = us[Math.floor(us.length * 0.9)];
+    if (hi - lo < 0.12) return null;
+    const solve = (Q, curve) => {   // 튼튼한 가중 최소제곱, 휨(b)은 0 쪽으로 조금 당김
+      let g = [0, 0, 0];
+      for (let it = 0; it < 6; it++) {
+        const A = [[1e-9, 0, 0], [0, 0.02, 0], [0, 0, 0.02]], B = [0, 0, 0];
+        for (const p of Q) {
+          const f = [1, curve ? p.u : 0, p.v], e = Math.abs(p.k - g[0] - g[1] * f[1] - g[2] * p.v), w = p.w * (it && e > 0.015 ? 0.015 / e : 1);
+          for (let i = 0; i < 3; i++) { B[i] += w * f[i] * p.k; for (let j = 0; j < 3; j++) A[i][j] += w * f[i] * f[j]; }
+        }
+        for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) { const q = A[j][i] / A[i][i]; for (let t = 0; t < 3; t++) A[j][t] -= q * A[i][t]; B[j] -= q * B[i]; }
+        g = [0, 0, 0]; for (let i = 2; i >= 0; i--) { let z = B[i]; for (let j = i + 1; j < 3; j++) z -= A[i][j] * g[j]; g[i] = z / A[i][i]; }
+      }
+      return g;
+    };
+    const md = a => { const q = [...a].sort((x, y) => x - y); return q[q.length >> 1]; };
+    let e0 = 0, e1 = 0, e2 = 0, n = 0; const cap = e => Math.min(Math.abs(e), 0.08);
+    for (const p of P) {
+      const Q = P.filter(q => q !== p), g = solve(Q, true), f = solve(Q, false);
+      e0 += p.w * cap(p.k - md([...Q].sort((a, b) => Math.abs(a.y - p.y) - Math.abs(b.y - p.y)).slice(0, 9).map(q => q.k)));
+      e1 += p.w * cap(p.k - g[0] - g[1] * p.u - g[2] * p.v); e2 += p.w * cap(p.k - f[0] - f[2] * p.v); n += p.w;
+    }
+    const g = solve(P, true);
+    if (!(e1 <= 0.75 * Math.min(e0, e2) && Math.abs(g[1]) * (hi - lo) >= 0.02)) return null;
+    const at = (x, y) => { const u = Math.max(lo - 0.3, Math.min(hi + 0.3, (x - X0) / W - 0.5)); return g[0] + g[1] * u + g[2] * ((y - Y0) / H - 0.5); };
+    return { at, g, err: [e0 / n, e2 / n, e1 / n] };
+  }
   function groupRows(boxes) {
+    const bend = boxes.length ? bendOf(boxes) : null;
     if (!boxes.length) return [];
     const hs = boxes.map(b => b.y1 - b.y0).sort((a, b) => a - b);
     const mh = Math.max(4, hs[hs.length >> 1]);
     const med = a => { const s = [...a].sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
-    const L = b => b.yl ?? (b.y0 + b.y1) / 2, R = b => b.yr ?? (b.y0 + b.y1) / 2, mid = b => (L(b) + R(b)) / 2;
+    let L = b => b.yl ?? (b.y0 + b.y1) / 2, R = b => b.yr ?? (b.y0 + b.y1) / 2; const mid = b => ((b.yl ?? (b.y0 + b.y1) / 2) + (b.yr ?? (b.y0 + b.y1) / 2)) / 2;
     const wide = boxes.filter(b => b.yl != null && b.x1 - b.x0 > 4 * (b.y1 - b.y0));
     const slope = y => med([...wide].sort((a, b) => Math.abs(mid(a) - y) - Math.abs(mid(b) - y)).slice(0, 9).map(b => b.k || 0));
     for (const b of boxes) b._s = slope(mid(b));
-    const rows = [];
+    const rows = [], X0 = () => Math.min(...boxes.map(b => b.x0));
+    // x1 에서 x2 까지 줄이 얼마나 내려가는지. 휜 모형이 있으면 휜 줄을 따라, 없으면 곧은 기울기로
+    let drop = (a, b, gap) => (a._s + b._s) / 2 * gap, tol = mh * 0.5;
+    if (bend) {
+      const cx = b => (b.x0 + b.x1) / 2, run = (x1, x2, y) => (bend.at(x1, y) + 4 * bend.at((x1 + x2) / 2, y) + bend.at(x2, y)) / 6 * (x2 - x1);
+      L = b => mid(b) + run(cx(b), b.x0, mid(b)); R = b => mid(b) + run(cx(b), b.x1, mid(b));   // 짧은 상자는 기울기를 못 재므로 가운데 높이에서 휜 줄을 따라 끝 높이를 구함
+      drop = (a, b) => run(a.x1, b.x0, (mid(a) + mid(b)) / 2);
+      const ls = boxes.filter(b => b.x1 - b.x0 > 2 * (b.y1 - b.y0)).map(b => mid(b) + run(cx(b), X0(), mid(b))).sort((a, b) => a - b), gaps = ls.slice(1).map((y, i) => y - ls[i]).filter(d => d > mh * 0.35);
+      if (gaps.length > 5) tol = Math.min(tol, 0.45 * med(gaps));   // 줄 간격이 좁으면 윗줄에 붙지 않게 허용 폭도 좁힘
+    }
     // 이어 붙일 후보 쌍을 어긋남이 작은 것부터 잇는다 (왼쪽 상자의 오른끝 ↔ 오른쪽 상자의 왼끝)
     const pairs = [];
     for (const a of boxes) for (const b of boxes) {
       if (a === b || b.x0 < a.x0 || b.x0 < a.x1 - Math.min(mh, 0.3 * (b.x1 - b.x0))) continue;
-      const gap = Math.max(0, b.x0 - a.x1), d = Math.abs(R(a) + (a._s + b._s) / 2 * gap - L(b));
-      if (d < mh * 0.5) pairs.push({ a, b, gap, cost: d / mh + 0.15 * gap / (mh * 10) });
+      const gap = Math.max(0, b.x0 - a.x1), d = Math.abs(R(a) + drop(a, b, gap) - L(b));
+      if (d < tol) pairs.push({ a, b, gap, cost: d / mh + 0.15 * gap / (mh * 10) });
     }
     const next = new Map(), prev = new Map();
     for (const p of pairs.sort((p, q) => p.cost - q.cost)) if (!next.has(p.a) && !prev.has(p.b)) { next.set(p.a, p.b); prev.set(p.b, p.a); }
     for (const b of boxes) if (!prev.has(b)) { const items = []; for (let q = b; q; q = next.get(q)) items.push(q); rows.push({ items }); }
     const X = Math.min(...boxes.map(b => b.x0));   // 줄 순서는 왼쪽 끝으로 옮겨 놓은 높이로
-    for (const r of rows) { const b = r.items[0]; r.cy = L(b) - b._s * (b.x0 - X); }
+    for (const r of rows) { const b = r.items[0]; r.cy = bend ? L(b) - (bend.at(X, mid(b)) + 4 * bend.at((X + b.x0) / 2, mid(b)) + bend.at(b.x0, mid(b))) / 6 * (b.x0 - X) : L(b) - b._s * (b.x0 - X); }
     return rows.sort((a, b) => a.cy - b.cy).map(r => ({ text: r.items.map(b => b.text.trim()).filter(Boolean).join(' '), conf: Math.min(...r.items.map(b => b.conf)), cs: r.items.flatMap(b => b.cs || []) })).filter(l => l.text);
   }
   // ---------- 교정 사전
@@ -152,6 +196,10 @@ const RP = (() => {
       }
       if (d) { if (!bizValid(d)) d = bizRepair(d) || d; r.bizNo = `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`; r.bizOk = bizValid(d); break; }
     }
+    if (!r.bizNo) for (const l of lines.slice(0, 8)) {
+      const m = l.match(/^\s*[가-힣]{2,4}\s+(\d{10})\s*$/);
+      if (m && bizValid(m[1])) { r.bizNo = `${m[1].slice(0, 3)}-${m[1].slice(3, 5)}-${m[1].slice(5)}`; r.bizOk = true; break; }
+    }
     for (let i = 0; i < lines.length; i++) {
       if (/승\s*[인민]\s*번\s*호/.test(lines[i])) {
         for (const c of [lines[i].replace(/승\s*[인민]\s*번\s*호/, ''), lines[i + 1] || '', lines[i - 1] || '']) {
@@ -237,7 +285,8 @@ const RP = (() => {
     if (end < 0) end = lines.length;
     if (tri) end = Math.min(end, tri.i);
     let makerName = '';
-    for (let i = 0; i < end;) {
+    const top = lines.findIndex(l => /상품명|품명|품목|메뉴/.test(strip(l)) && /수량|단가|금액/.test(strip(l)));
+    for (let i = top >= 0 && end - top > 1 ? top + 1 : 0; i < end;) {
       const l = lines[i], k = key(l);
       if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
       if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
@@ -252,7 +301,8 @@ const RP = (() => {
         tail.unshift(n); nameEnd = n.index;
       }
       let toks = tail.filter(n => !(n.len >= 8 && !n.comma)), name = l.slice(0, nameEnd);
-      if (!toks.length || (toks.length === 1 && !toks[0].comma && toks[0].value < 100)) {
+      const bar = lines[i + 1], cut = toks.length && toks[toks.length - 1].value < 0 && bar != null && /^\W{0,2}\d{8,14}(?!\d)/.test(bar) && numbers(bar).some(n => n.comma && n.value > 0);
+      if (cut || !toks.length || (toks.length === 1 && !toks[0].comma && toks[0].value < 100)) {
         const nx = lines[i + 1];
         if (nx != null && !hasLetters(nx) && !used.has(i + 1)) { toks = numbers(nx).filter(n => !(n.len >= 8 && !n.comma)); name = l; i++; }
       }
@@ -746,8 +796,35 @@ const RP = (() => {
     const f = texts.map(x => x.match(/외화금액\s*[A-Z]{3}\s*[\d.,]+\s+([\d,]{4,})\s*$/)).find(Boolean);
     if (f) r.total = +f[1].replace(/,/g, '');
   }
+  function negativeTotal(r, texts) {
+    if (!(r.total < 0)) return;
+    const t = texts.map(strip);
+    if (t.some(l => /취소|반품|환불/.test(l) && !/※|교환|영수증|결제카드|이내|지참|가능|불가|방문|고객센터|시에?는|경우|바랍니다|됩니다|합니다/.test(l))) return;   // 진짜 취소·환불 전표는 그대로 (안내 문구는 뺌)
+    r.totalSure = false;
+    const pay = new Set(), sum = new Set(), sup = [], vat = [];
+    texts.forEach((l, i) => {
+      const ms = moneysOf(l).map(m => m.value); if (!ms.length) return; const v = ms[ms.length - 1];
+      if (/부가세|부가가치세|세액/.test(t[i])) vat.push(v); else if (/공급가|과세물품|과세금액/.test(t[i])) sup.push(v);
+      if (/카드|신용|신한|국민|삼성|현대|롯데|하나|비씨|농협|우리|승인금액|결제금액/.test(t[i]) && !/번호|할인|포인트|적립/.test(t[i]) && /\d,\d{3}(?!\d)/.test(l)) pay.add(v);
+    });
+    for (const a of sup) for (const b of vat) if (Math.abs(b - (a + b) / 11) <= 2) sum.add(a + b);
+    const both = [...pay].filter(v => [...sum].some(x => v >= x && v - x <= v * 0.2));
+    const pick = both.length === 1 ? both[0] : pay.size === 1 && !sum.size ? [...pay][0] : !pay.size && sum.size === 1 ? [...sum][0] : null;
+    if (pick > 0) { r.total_rule = r.total; r.total = pick; r.total_src = '음수 합계 → 카드 승인·세금 확인'; r.totalSure = both.length === 1; }
+  }
+  function wonTotal(r, texts) {
+    const T = r.total; if (!(T >= 7000) || String(T)[0] !== '7') return;
+    let n = 0; const P = new Set();
+    for (const l of texts) for (const m of moneysOf(l)) {
+      if (m.value === T) n++;
+      else if (/카드|신용|신한|국민|삼성|현대|롯데|하나|비씨|농협|우리|승인금액|결제금액/.test(strip(l)) && String(m.value).length === String(T).length && String(m.value).slice(1) === String(T).slice(1) && String(m.value)[0] === '1') P.add(m.value);
+    }
+    if (n !== 1 || P.size !== 1) return;
+    const v = [...P][0]; if (r.supply > 0 && (v < r.supply || T < r.supply * 1.5)) return;
+    r.total_rule = T; r.total = v; r.total_src = '원 기호 겹침 → 카드 승인 금액'; r.totalSure = r.supply > 0;
+  }
   function decideTotal(r, texts, lm) {
-    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} return out;
+    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} try { negativeTotal(r, texts); wonTotal(r, texts); } catch (e) {} return out;
   }
   function decideTotal0(r, texts, lm) {
     const lines = texts, k = l => strip(l).toLowerCase(), C = new Map();
@@ -788,6 +865,6 @@ const RP = (() => {
     return r;
   }
 
-  return { bankSlip, glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { bankSlip, glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, bendOf, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
 })();
 if (typeof module !== 'undefined') module.exports = RP;
