@@ -649,7 +649,10 @@ const RP = (() => {
     { const l0 = lines[0] || ''; if (!BAD_STORE.test(l0) && !ADDR_LINE.test(l0) && !/외\s*\d+\s*명/.test(l0)) { const [sc, sv] = storeScore(l0, 1); if (sc >= 3) add(sv, 4, '첫줄'); } }   // 맨 윗줄 = 상호 자리
     for (const l of texts) {   // 영수증에 찍힌 누리집 주소 → 상호 (www.megamart.com → 메가마트)
       const m = l.toLowerCase().replace(/\s/g, '').match(/(?:www\.|https?:\/\/)?([a-z0-9-]{2,20})\.(?:co\.kr|com|kr|net)\b/);
-      if (m && DOMAINS[m[1]]) { add(DOMAINS[m[1]], 6, '누리집'); break; }
+      if (m && DOMAINS[m[1]]) {   // 머리 줄의 지점 이름을 붙임 ('울산 KTX점 T:1522-3232' → 스타벅스 울산KTX점)
+        const br = head.map(l => (l.split(/\s*(?:t\s*[:.]|tel|전화|\d{2,4}-\d{3,4})/i)[0].match(/^([가-힣A-Za-z0-9\s]{2,14}점)$/) || [])[1]).find(Boolean);
+        add(br ? DOMAINS[m[1]] + ' ' + br.replace(/\s+/g, '') : DOMAINS[m[1]], 6, '누리집'); break;
+      }
     }
     const mb = menuBrand(texts);
     if (mb) {
