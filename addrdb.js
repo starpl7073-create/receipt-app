@@ -154,7 +154,17 @@ const AddrDB = (() => {
       for (const t of texts) {
         let kind = null, key = null;
         if (core.length >= 3 && t.includes(core)) { kind = '정확'; key = core; }
-        else if (core.length >= 5) {
+        // 이름 전체가 한두 획만 다르게 읽혔으면 전체 이름으로 (뒷부분만 맞는 것으로 보면 앞이 잘림)
+        const whole = () => {
+          const jc = jamo(core), n = core.length; let best = 0.85, seg0 = null;
+          for (let i = 0; i < Math.max(1, t.length - n + 1); i++) for (const w of [n, n - 1, n + 1]) {
+            const seg = t.slice(i, i + w); if (seg.length < n - 1) continue;
+            const s = ratio(jamo(seg), jc); if (s > best || (s === best && !seg0)) { best = s; seg0 = seg; }
+          }
+          return seg0;
+        };
+        if (!kind && core.length >= 5) { const seg = whole(); if (seg) { kind = '오타'; key = seg; } }
+        if (!kind && core.length >= 5) {
           for (let k = core.length - 1; k > 3; k--) { const suf = core.slice(-k); if (t.includes(suf) && !GENERIC.test(suf)) { kind = core.length - k <= 2 ? '오타' : '끝부분'; key = suf; break; } }
         }
         if (!kind && core.length >= 4) {
