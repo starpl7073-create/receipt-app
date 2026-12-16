@@ -347,7 +347,7 @@ const RP = (() => {
     }
     c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`, 'bizOk', [r.bizNo]] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`, 'bizBad', [r.bizNo]]) : ['warn', '사업자번호 없음', 'noBiz']);
     if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
-    if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
+    if (!r.date) c.push(['bad', '날짜 없음', 'noDate']);   // 날짜 없이 '통과'시키지 않음 (날짜를 못 읽은 영수증이 통과로 나감)
     else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
     return c;
   }

@@ -303,6 +303,10 @@ function parse(rawLines) {
     }
   });
   if (best) r.total = best[1];
+  if (r.total != null) {   // 합계 금액이 몇 줄에 찍혔는지 (합계·결제·카드 줄에 같은 금액이 또 있으면 검산 대신 씀)
+    const re = new RegExp('(?<![\\d.,])(?:' + NUM + ')(?![\\d])', 'g');
+    r.total_seen = lines.filter(l => (fixOcr(l).match(re) || []).some(x => num(x) === r.total)).length;
+  }
   // 합계 앞자리가 빠진 경우(1,630 → 630): 소계 금액이 합계 숫자로 끝나고 더 크면 소계를 씀
   if (best && best[0] > 3) for (const l of lines) {
     if (!/小\s*計|zwischensumme|\bsub\s*-?\s*total\b/i.test(l)) continue;
@@ -310,8 +314,12 @@ function parse(rawLines) {
     if (s && s > r.total && String(s).replace('.', '').endsWith(String(r.total).replace('.', ''))) { r.total = s; break; }
   }
   r.total = fixTotal(lines, r.total, cur);
+  for (const l of lines) {   // 과세 금액 줄 (필리핀 VATable Sales): 품목이 없을 때 과세 금액 + 세금 = 합계로 검산
+    if (!/vat\s*-?\s*able\s*sales?/i.test(l)) continue;
+    const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.supply = num(mm[1]); break; }
+  }
   for (const l of lines) {   // 세금 줄 (면세·과세대상·영세율 줄은 제외)
-    if (/\b(vat|tax|gst|iva|mwst|ust|tva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l)) {
+    if (/\b(vat|tax|gst|iva|mwst|ust|tva)\b/i.test(l) && !/exempt|vatable|zero[- ]?rated|\breg\b|\btin\b|incl/i.test(l) && !/\d\s*[×xX*]\s*\d/.test(l)) {
       const mm = MONEY_END.exec(l); if (mm && num(mm[1]) != null) { r.vat = num(mm[1]); break; }
     }
   }
@@ -376,7 +384,11 @@ function parse(rawLines) {
 function validate(r) {
   const c = [], money = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
   if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
-  else if (!r.items.length) c.push(['warn', '품목을 찾지 못함', 'noItems']);
+  else if (!r.items.length) {   // 품목이 없으면 합계를 검산할 수 없음: 과세 금액 + 세금 = 합계일 때만 확인된 것으로 봄 (Shell ₱92 잘못 통과)
+    if (r.supply != null && r.vat != null && Math.abs(r.supply + r.vat - r.total) < 0.015) c.push(['ok', `과세 금액 ${money(r.supply)} + 세금 ${money(r.vat)} = 합계`, 'supplyOk']);
+    else if ((r.total_seen || 0) >= 2) c.push(['ok', `합계 ${money(r.total)} 가 결제·합계 줄 ${r.total_seen}곳에서 같음`, 'totalTwice']);
+    else c.push(['bad', '품목이 없어 합계를 검산하지 못함', 'noItems']);
+  }
   else {
     const s = Math.round(r.items.reduce((a, it) => a + (+it.amount || 0), 0) * 100) / 100;
     // 세금이 따로 붙는 나라(미국 등)는 품목 + 세금 = 합계
@@ -384,7 +396,7 @@ function validate(r) {
     c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
   }
   if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
-  if (!r.date) c.push(['warn', '날짜 없음', 'noDate']);
+  if (!r.date) c.push(['bad', '날짜 없음', 'noDate']);   // 날짜 없이 '통과'시키지 않음 (날짜를 못 읽은 영수증이 통과로 나감)
   else { const t = new Date(), td = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; if (r.date > td) c.push(['bad', `날짜 ${r.date} 가 미래`, 'future', [r.date]]); }
   return c;
 }
