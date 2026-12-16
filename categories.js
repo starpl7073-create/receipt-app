@@ -30,7 +30,7 @@ const TYPE_RULES = [
   ["장보기", new RegExp("슈퍼|마트|식료품|정육|축산|수산|청과|과일|채소|반찬|농협|하나로|식자재|시장", 'i')],
   ["생활용품", new RegExp("철물|공구|건축자재|건재|생활용품|잡화|다이소|인테리어|페인트|조명|세탁|청소", 'i')],
   ["쇼핑", new RegExp("의류|옷|신발|가방|패션|잡화점|전자|가전|휴대폰|화장품|코스메틱|안경|귀금속|시계|가구|백화점|아울렛", 'i')],
-  ["주거·통신", new RegExp("통신|부동산|관리사무소", 'i')],
+  ["주거·통신", new RegExp("도시가스|가스요금|한국전력|한전|수도사업|통신|부동산|관리사무소", 'i')],
   ["경조사·선물", new RegExp("꽃집|플라워|화원|선물", 'i')]
 ];
 const BRAND_CATEGORY = {"보험": ["삼성화재", "현대해상", "메리츠화재", "한화손보", "교보생명", "라이나생명", "캐롯손해"], "식비": ["맘스터치", "맥도날드", "버거킹", "롯데리아", "KFC", "서브웨이", "교촌", "BBQ", "BHC", "굽네", "도미노", "피자헛", "배달의민족", "요기요", "쿠팡이츠", "김밥천국", "본죽", "한솥"], "카페·간식": ["스타벅스", "STARBUCKS", "투썸", "이디야", "메가커피", "메가MGC", "컴포즈", "빽다방", "파리바게뜨", "뚜레쥬르", "던킨", "배스킨", "할리스", "폴바셋", "커피빈", "공차"], "장보기": ["이마트", "홈플러스", "롯데마트", "코스트코", "노브랜드", "하나로마트", "트레이더스", "GS더프레시", "롯데슈퍼"], "생활용품": ["다이소", "홈씨씨", "Homecc", "케이씨씨", "이케아", "IKEA"], "교통·차량": ["SK에너지", "GS칼텍스", "S-OIL", "현대오일뱅크", "알뜰주유소", "카카오T", "코레일", "SRT", "티머니"], "의료·건강": ["올리브영"], "우편·배송": ["우체국", "CJ대한통운", "한진택배", "롯데택배", "로젠"], "교육·도서": ["교보문고", "영풍문고", "알라딘", "예스24", "모닝글로리", "알파문구"]};
@@ -44,10 +44,11 @@ const EN_STORE_RULES = [
   ['의료·건강', /pharmacy|drug|drugstore|clinic|hospital|medical|dental|watsons|mercury|farmacia|cl[ií]nica|薬|ドラッグ|アインズ|マツモトキヨシ|药/i],
   ['카페·간식', /cafe|café|coffee|starbucks|bakery|dessert|tea\b|donut|ice cream|panader[ií]a|カフェ|珈琲|コーヒー|咖啡/i],
   ['식비', /restaurant|restaurante|grill|kitchen|bistro|diner|eatery|bbq|burger|pizza|jollibee|mcdonald|kfc|chowking|noodle|ramen|sushi|taquer[ií]a|comedor|curry|gastro|pizzeria|ラーメン|拉麺|拉麵|食堂|寿司|鮨|餐厅|饭店|料理|麺|饺子|餃子|カレー|喰処|食事処|焼肉|居酒屋|酒場|和牛|ピッツァ|蓬莱|勝牛|魚萬|くまげら|kumagera/i],
-  ['장보기', /supermarket|grocery|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|スーパー|超市/i],
-  ['교통·차량', /taxi|grab|uber|airline|petron|shell|caltex|gas station|parking|toll|railway|pemex|gasolinera|eneos|レンタカー|駐車|加油站/i],
-  ['문화·여가', /hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
-  ['쇼핑', /mall|department|outlet|uniqlo|h&m|zara|duty free|boutique|免税|百貨店|ショップ|商场/i],
+  ['쇼핑', /abc-?mart|tax\s*free|duty\s*free|免税|galleria|hilfiger|calvin\s*klein|samantha|dress for less|\bross\b|apparel|clothing|fashion|shoes|trading\s*post/i],   // 장보기(mart·market)보다 먼저
+  ['장보기', /supermarket|grocery|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|\bco-?op\b|ドン\s*[・.]?\s*キホーテ|don\s*quijote|スーパー|超市/i],
+  ['교통·차량', /rent\s*a\s*car|car\s*rental|hertz|avis\b|nexco|高速|宇佐美|air\s*(?:lines?|sales)|jinair|航空|taxi|grab|uber|airline|petron|shell|caltex|gas station|parking|toll|railway|pemex|gasolinera|eneos|レンタカー|駐車|加油站/i],
+  ['문화·여가', /billett|ticket|游览|lift|リフト|hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
+  ['쇼핑', /gift\s*shop|売店|sports|スポーツ|mall|department|outlet|uniqlo|h&m|zara|duty free|boutique|免税|百貨店|ショップ|商场/i],
 ];
 function storeCategory(store) {
   if (/[A-Za-zぁ-んァ-ン一-龥]/.test(store || '') && !/[가-힣]/.test(store || '')) {
@@ -68,6 +69,7 @@ function classify(r, learned = {}) {
   for (const it of r.items || []) {
     let c = CATEGORIES.includes(it.category) ? it.category : (learned['item:' + itemKey(it.name)] || byRules(it.name, ITEM_RULES));
     if (!c || (c === '식비' && /배달비|배달팁/.test(it.name || ''))) c = sCat || c || '기타';
+    if (sCat === '식비' && c === '장보기') c = '식비';   // 식당에서 먹은 반찬·술도 식비 (식당 영수증이 장보기로 가지 않게). 카페·간식만 산 경우는 그대로
     it.category = c; totals[c] = (totals[c] || 0) + (+it.amount || 0);
   }
   const best = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
