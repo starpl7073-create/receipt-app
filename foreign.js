@@ -29,7 +29,7 @@ const TAX_HEAD = /mwst|netto|brutto|\btax\b|\bvat\b|%/i;   // 세금 표 머리�
 const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－‐−]/g, '-').replace(/，/g, ',').replace(/．/g, '.').replace(/￥/g, '¥')
   .replace(/(^|[^A-Za-z])[I1l|]OTAL(?![a-z])/g, '$1TOTAL').replace(/(^|[^A-Za-z])([Tt])ota[1Il](?![a-z])/g, '$1$2otal')
   .replace(/(total)(chf|eur|usd|jpy|gbp)\b/ig, '$1 $2')
-  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:[言信]\s*十|十)/g, '合計').replace(/^(\s*)小\s+(?=\d+\s*点)/, '$1小計 ').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
+  .replace(/(^|[^A-Za-z])([Tt])ota\s+[1Il](?![\w])/g, '$1$2otal').replace(/合\s*(?:[言信]\s*十|十)/g, '合計').replace(/^(\s*)小\s+(?=\d+\s*点)/, '$1小計 ').replace(/回\s*車\s*云/g, '回転').replace(/\b[UV]ND(?=\d)/g, 'VND ').replace(/(^|[^A-Za-z])I?MPORTO\s*(?=EUR)/gi, '$1IMPORTO ').replace(/(^|\s)P(?=\d{1,3}(?:,\d{3})*\.\d{2}(?!\d))/g, '$1₱ ').replace(/(\b\d{1,2}:\d{2})(\d{1,2}\.\d{1,2}\.20\d{2})(?!\d{3})/g, '$1 $2 ')   // 16:4118.3.201681 → 16:41 18.3.2016 81 (시각·날짜가 붙음)
     .replace(/(?<!\d)(20\d{2})\/(0[1-9]|1[0-2])7([0-2]\d|3[01])(?=\s+\d{1,2}:\d{2})/g, '$1/$2/$3')   // 2018/01727 10:45 → 2018/01/27 (빗금을 7로 읽음)
   .replace(/鱼(?=萬)/g, '魚')
   .replace(/(^|[^A-Za-z])([Tt])ota(?=\s+[$:]?\s*\d)/g, '$1$2otal').replace(/\b[UV]NDZ(?=,\d{3})/g, 'VND 2').replace(/回(?:車云|[転车])?寿司/g, '回転寿司')
@@ -149,9 +149,12 @@ const CHAINS = [[/lawson|ローソン|マチの健康ステーション/i, 'LAWS
   [/uniqlo|ユニクロ/i, 'UNIQLO'], [/ビックカメラ|bic\s*camera/i, 'ビックカメラ'], [/ヨドバシ|yodobashi/i, 'ヨドバシカメラ'], [/無印良品|\bmuji\b/i, '無印良品'],
   [/daiso|ダイソー/i, 'DAISO'], [/starbucks|スターバックス|星巴克/i, 'STARBUCKS'], [/für\s*mich\s*und\s*dich/i, 'coop'], [/\bmigros\b/i, 'Migros'], [/\bdenner\b/i, 'Denner'],
   [/autogrill/i, 'Autogrill']];
+const SITE_CHAINS = [[/www\.shell\.com|\bshell\s*go\s*\+/i, 'Shell']];
 function chain(lines) {
   const head = lines.slice(0, 12).join('\n');
   for (const [re, name] of CHAINS) if (re.test(head)) return name;
+  const all = lines.join('\n');   // 맨 아래 누리집 주소로만 알 수 있는 체인 (주유소 운영 회사 이름이 머리에 찍힘)
+  for (const [re, name] of SITE_CHAINS) if (re.test(all)) return name;
   return '';
 }
 const nrm = s => String(s || '').toLowerCase().replace(/[\s'’.\-・·]/g, '');
