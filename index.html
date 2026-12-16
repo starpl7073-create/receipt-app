@@ -286,11 +286,6 @@ body.locked main,body.locked header .who{visibility:hidden}
 .prof{display:flex;align-items:center;gap:14px;padding:14px;border:1px solid var(--line);border-radius:14px;margin:8px 0 4px;text-align:left}
 .prof .av{width:48px;height:48px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-size:20px;font-weight:800;flex:none}
 .prof b{display:block;font-size:17px}
-#pay{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:14px;text-align:left}
-#pay small{color:var(--mute);font-size:12px;font-weight:600}
-#pay p{margin:4px 0 0;font-size:13px;color:var(--mute);line-height:1.5}
-#pay .acts{margin-top:10px}
-#pay input{width:100%;margin-top:8px;font-size:16px}
 .prof small{color:var(--mute);font-size:13px}
 .prof .on{display:inline-block;margin-top:2px;font-size:12px;font-weight:700;color:#1d7a5a;background:var(--lime);border-radius:99px;padding:1px 8px}
 .note{background:var(--amber);border-radius:12px;padding:12px 14px;font-size:14px;text-align:left;margin-top:12px}
@@ -332,12 +327,6 @@ body.locked main,body.locked header .who{visibility:hidden}
       <div id="sbProf" hidden>
         <div class="prof"><div class="av" id="sbAv"></div><div><b id="sbName"></b><small id="sbMail"></small><br><span class="on" id="sbOn">바로 저장 켜짐</span></div></div>
         <label class="ck"><input type="checkbox" id="pTrain"><span>인식 개선에 사진 제공 (운영자 PC로 옮긴 뒤 서버에서 지움)</span></label>
-        <div id="pay">
-          <b>결제 문자 자동 기록 <small>시험 중</small></b>
-          <p id="payMsg" role="status"></p>
-          <input id="payVal" readonly hidden aria-label="연동키">
-          <div class="acts"><button id="payKey" type="button" style="flex:1">결제 문자 연동키 복사</button><button id="payOff" type="button" hidden>연동 끊기</button></div>
-        </div>
         <div class="acts"><button class="pri" id="sbGo" type="button" style="flex:1">확인</button><button id="sbOut" type="button">로그아웃</button></div>
         <button id="btnLocalReset" type="button" style="margin-top:8px;width:100%;font-size:13px;opacity:.8">이 폰에 남은 기록·카드 기억 지우기</button>
       </div>
@@ -497,7 +486,7 @@ main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
 <script src="ocr.js?v=sl1"></script>
 <script src="ocrpool.js?v=w3"></script>
 <script src="linemodel.js?v=fix2"></script>
-<script src="sb.js?v=ak1"></script>
-<script src="app.js?v=ak1"></script>
+<script src="sb.js?v=up1"></script>
+<script src="app.js?v=h3"></script>
 </body>
 </html>

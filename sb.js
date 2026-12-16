@@ -124,7 +124,5 @@ async function saveCard(c, kind, old = []) {
 async function members() { const m = await me(); return (await api(`/rest/v1/rc_members?household_id=eq.${m.household_id}&select=user_id,name`)).json(); }
 // 로그인한 사람 이름 (카카오·구글 프로필)
 async function profileName() { try { const u = await (await api('/auth/v1/user')).json(); const md = u.user_metadata || {}; return md.name || md.full_name || md.nickname || md.preferred_username || ''; } catch (e) { return ''; } }
-// 결제 문자 연동키: 'new' = 새로 받기(원문은 이때 한 번만 옴, 전 키는 폐기) / 'revoke' = 끊기 / 'status' = 상태(없으면 null)
-async function alertKey(what) { return (await api('/rest/v1/rpc/rc_alert_key_' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json(); }
-return { alertKey, uploadPhoto, list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+return { uploadPhoto, list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();

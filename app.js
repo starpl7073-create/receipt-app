@@ -803,7 +803,6 @@ async function drawSb(msg) {
     const m = await SB.me();
     $('sbName').textContent = m.name; $('sbAv').textContent = (m.name || '?').slice(0, 1); $('sbOn').hidden = false;
     $('pTrain').checked = !!m.consent_train;
-    drawPay();
   } catch (e) {
     if (e.code === 'NEED_JOIN') {   // 첫 로그인: 동의 화면
       $('sbProf').hidden = true; $('sbJoin').hidden = false;
@@ -825,46 +824,6 @@ $('pTrain').addEventListener('change', async e => {
   try { const m = await SB.me(); await SB.join(m.name, e.target.checked); $('sbMsg').textContent = e.target.checked ? '고마워요! 다음 영수증부터 사진이 학습에 쓰여요.' : '이제 사진은 올리지 않아요. 인식 결과만 저장돼요.'; }
   catch (err) { e.target.checked = !e.target.checked; $('sbMsg').textContent = err.message; }
 });
-// 결제 문자 연동키 (아이폰 단축어에 붙여 넣는 값). 키는 이 폰에 저장하지 않고, 잃어버리면 새로 받음
-let payOn = false, payArmed = false;
-async function drawPay(msg) {
-  payArmed = false; $('payVal').hidden = true; $('payVal').value = '';
-  $('payKey').textContent = '결제 문자 연동키 복사';
-  try {
-    const s = await SB.alertKey('status');
-    payOn = !!s; $('payOff').hidden = !payOn;
-    const used = s && s.last_used_at && new Date(s.last_used_at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    $('payMsg').textContent = msg || (!s ? '키를 복사해 아이폰 단축어에 붙여 넣으면 결제 문자가 내 장부로 와요.' : used ? `연결됐어요. 마지막으로 받은 때: ${used}` : '키를 받았어요. 아직 들어온 문자는 없어요.');
-  } catch (e) { payOn = false; $('payOff').hidden = true; $('payMsg').textContent = '지금은 상태를 확인하지 못했어요. 잠시 뒤 다시 열어 주세요.'; }
-}
-$('payKey').addEventListener('click', async () => {
-  if (!$('payVal').hidden) {   // 자동 복사가 막혔던 경우: 보이는 키를 복사
-    $('payVal').select();
-    try { await navigator.clipboard.writeText($('payVal').value); drawPay('복사했어요. 단축어에 붙여 넣어 주세요.'); }
-    catch (e) { $('payMsg').textContent = '위 칸을 길게 눌러 직접 복사해 주세요.'; }
-    return;
-  }
-  if (payOn && !payArmed) { payArmed = true; $('payKey').textContent = '새 키로 바꾸고 복사'; $('payMsg').textContent = '새로 받으면 전에 쓰던 키는 안 돼요. 바꾸려면 한 번 더 눌러 주세요.'; return; }
-  $('payKey').disabled = true; $('payMsg').textContent = '키를 만드는 중…';
-  const p = SB.alertKey('new');
-  let copied = false;
-  try {   // 아이폰은 누른 순간에 복사를 시작해야 해서, 키가 오기 전에 자리부터 잡음
-    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then(k => new Blob([k], { type: 'text/plain' })) })]);
-    else await navigator.clipboard.writeText(await p);
-    copied = true;
-  } catch (e) {}
-  try {
-    const k = await p;
-    if (copied) await drawPay('복사했어요. 단축어에 붙여 넣어 주세요. 다른 사람에게는 보내지 마세요.');
-    else { await drawPay('키를 만들었어요. 아래 버튼을 눌러 복사해 주세요.'); $('payVal').value = k; $('payVal').hidden = false; $('payKey').textContent = '복사'; }
-  } catch (e) { await drawPay('키를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
-  $('payKey').disabled = false;
-});
-$('payOff').addEventListener('click', async () => {
-  try { await SB.alertKey('revoke'); drawPay('연동을 끊었어요. 이제 문자를 받지 않아요.'); }
-  catch (e) { $('payMsg').textContent = '끊지 못했어요. 잠시 뒤 다시 눌러 주세요.'; }
-});
-$('sbDlg').addEventListener('close', () => { $('payVal').value = ''; $('payVal').hidden = true; });
 function openSb(msg) { drawSb(msg); if (!$('sbDlg').open) $('sbDlg').showModal(); }
 // 로그인 전에는 전체 화면 로그인(닫기 없음), 로그인 후에는 내 계정 창
 function gate() {
