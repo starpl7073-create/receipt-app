@@ -170,7 +170,7 @@ const ready = {};   // 기록 목록에서 '보내기' 누를 때 미리 불러 
 
 // ===== 기록 =====
 function hist() { return ls.get('hist', []); }
-function addHist(h) { const a = hist(); a.unshift(h); ls.set('hist', a.slice(0, 100)); drawHist(); }
+function addHist(h) { const a = hist().filter(x => x.id !== h.id); a.unshift(h); ls.set('hist', a.slice(0, 100)); drawHist(); }
 function markUploaded(id, ok, err, label) {
   const a = hist(); const h = a.find(x => x.id === id);
   if (h) { h.up = ok ? (label || 'uploaded') : 'waiting'; h.err = err || ''; ls.set('hist', a); drawHist(); }
@@ -443,7 +443,42 @@ async function keepItem(item) {
   flush();
   return item;
 }
-async function processFile(file, cap, ocr = OCR, st = setSt) {
+// ===== 길어서 나눠 찍은 영수증 합치기 (merge.js): 겹친 줄은 한 번만, 그 아래 줄부터 이어 붙여 한 장으로 다시 읽음
+function reparse(texts, base) {
+  const dict = ls.get('dict', { stores: {}, corrections: {} });
+  let r;
+  if (base.foreign || FP.isForeign(texts)) { r = FP.parse(texts); r.store_src = r.store ? '해외' : ''; }
+  else {
+    r = RP.parse(texts.join('\n')); r.currency = 'KRW';
+    let f = null; try { f = LM.fields(texts, RP.parseDate); RP.useContext(r, f, texts); } catch (e) { console.warn('문맥 모델', e); }
+    try { RP.decideTotal(r, texts, f); } catch (e) { console.warn('합계 종합', e); }
+  }
+  if (base.store) { r.store = base.store; r.store_src = base.store_src; }   // 상호·지점은 윗부분 사진에서
+  if (!r.date && base.date) { r.date = base.date; r.time = r.time || base.time; }
+  if (base.industry_cat) r.industry_cat = base.industry_cat;
+  if (!r.bizNo && base.bizNo) { r.bizNo = base.bizNo; r.bizOk = base.bizOk; }
+  r.store = RP.applyCorrections(r.store, dict.corrections);
+  CAT.classify(r, dict.cats || {});
+  r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
+  return r;
+}
+function mergeTwo(a, b) {
+  if (typeof Merge === 'undefined') return null;
+  const ta = (a.json.ocr_text || '').split('\n').filter(t => t.trim()), tb = (b.json.ocr_text || '').split('\n').filter(t => t.trim());
+  const texts = Merge.join(ta, tb);
+  if (!texts) return null;
+  const r = reparse(texts, a.json.result), checks = r.foreign ? FP.validate(r) : RP.validate(r);
+  if (r.store && !storeConfirmed(r, ls.get('dict', { stores: {}, corrections: {} }))) r.store_new = true;
+  const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
+  const parts = (a.json.parts || [a.id]).concat(b.id);
+  return { id: a.id, blob: a.blob, json: { ...a.json, result: r, checks, status, ocr_text: texts.join('\n'), parts } };
+}
+function mergeParts(items) {   // 고른 순서대로 이웃한 두 장씩 보고, 이어지면 합침 (세 장 이상도)
+  const out = [];
+  for (const it of items) { const m = out.length ? mergeTwo(out[out.length - 1], it) : null; if (m) out[out.length - 1] = m; else out.push(it); }
+  return out;
+}
+async function processFile(file, cap, ocr = OCR, st = setSt, defer = false) {
   const t0 = performance.now();
   st(T('engine'), 0.02);
   let model = I18N.model();
@@ -567,6 +602,12 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
   const status = checks.some(c => c[0] === 'bad') ? '검증필요' : '통과';
   const json = { app: 'receipt-phone-1', created: now.toISOString(), status, result: r, checks, ocr_text: ocrText, ms: Math.round(performance.now() - t0), capture: cap || null };
   if (isBlank(r, ocrText)) { blanks.push({ id, blob, json }); drawBlanks(); st('다시 찍어 주세요', 1); return null; }
+  if (defer) { st(T('done', (json.ms / 1000).toFixed(1)), 1); return { id, blob, json }; }   // 여러 장: 다 읽은 뒤 이어 찍은 사진을 합치고 저장
+  // 한 장씩 찍을 때: 바로 전 사진(5분 안)의 아랫부분이면 그 영수증에 이어 붙임
+  if (lastItem && Date.now() - Date.parse(lastItem.json.created) < 5 * 60e3) {
+    const m = mergeTwo(lastItem, { id, blob, json });
+    if (m) { await keepItem(m); st('앞 사진에 이어 붙였어요 (나눠 찍은 영수증)', 1); return m; }
+  }
   await keepItem({ id, blob, json });
   st(T('done', (json.ms / 1000).toFixed(1)), 1);
   return lastItem && lastItem.id === id ? lastItem : { id, blob, json };
@@ -737,6 +778,7 @@ async function runFiles(files, cap) {
     // 여러 장: 일꾼 수(폰은 최대 2)만큼 동시에 읽고, 다 읽은 장부터 바로 저장·업로드
     // 한 장: 지금과 똑같이 진행 표시
     const n = files.length, lanes = n > 1 ? Math.min(OCRP.N, n) : 1, res = new Array(n);
+    let joined = 0;
     let next = 0, fin = 0;
     const tick = () => { batchTag = n > 1 ? `${fin}/${n} ${T('batchDone')} · ` : ''; };
     const bst = n > 1 ? (t, p) => { tick(); $('st').textContent = batchTag + t; $('pg').style.width = Math.round(100 * fin / n) + '%'; } : setSt;
@@ -745,12 +787,13 @@ async function runFiles(files, cap) {
       const ocr = OCRP.lane(k);
       while (next < n) {
         const i = next++;
-        try { res[i] = await processFile(files[i], cap ? { ...cap } : null, ocr, bst); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+        try { res[i] = await processFile(files[i], cap ? { ...cap } : null, ocr, bst, n > 1); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
         fin++; if (n > 1) bst(T('batchReading'));
       }
     }));
-    for (const x of res) if (x) done.push(x);
-    if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n), 1); }
+    if (n > 1) { const all = mergeParts(res.filter(Boolean)); for (const x of all) done.push(await keepItem(x)); joined = res.filter(Boolean).length - all.length; }
+    else for (const x of res) if (x) done.push(x);
+    if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n) + (joined ? ` · 나눠 찍은 영수증 ${joined}장은 앞 사진에 이어 붙였어요` : ''), 1); }
     if (files.length > 1) drawBatchKinds(done);
   } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = $('btnCam').disabled = false; $('cam').value = $('lib').value = ''; }
 }

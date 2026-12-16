@@ -35,7 +35,7 @@ const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCo
   .replace(/(^|[^A-Za-z])([Tt])ota(?=\s+[$:]?\s*\d)/g, '$1$2otal').replace(/\b[UV]NDZ(?=,\d{3})/g, 'VND 2').replace(/回(?:車云|[転车])?寿司/g, '回転寿司')
   .replace(/(円)\s*[（(]税込[）)]\s*$/, '$1').replace(/^(\s*)R[LUI]{1,3}SUTSU\s*RESORT/i, '$1RUSUTSU RESORT')
   .replace(/^(\s*)(?:[盖蓋曾會]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
-const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|' +
+const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|\\bcwt\\b|' +
   'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
   '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
@@ -399,7 +399,7 @@ function validate(r) {
     const s = Math.round(r.items.reduce((a, it) => a + (+it.amount || 0), 0) * 100) / 100;
     // 세금이 따로 붙는 나라(미국 등)는 품목 + 세금 = 합계
     const sv = r.service || 0, ok = [0, sv].some(x => Math.abs(s + x - r.total) < 0.015 || (r.vat != null && Math.abs(s + x + r.vat - r.total) < 0.015));   // 봉사료 포함
-    c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
+    c.push(ok ? ['ok', `품목 합계 ${money(s)}${sv ? ` + 봉사료 ${money(sv)}` : ''} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
   }
   if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
   if (!r.date) c.push(['bad', '날짜 없음', 'noDate']);   // 날짜 없이 '통과'시키지 않음 (날짜를 못 읽은 영수증이 통과로 나감)
