@@ -66,6 +66,7 @@ function storeCategory(store, industry = '') {
 function classify(r, learned = {}) {
   const biz = (r.bizNo || '').replace(/\D/g, '');
   let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store, r.industry_cat);
+  if (!sCat && r.dine_in) [sCat, sWhy] = ['식비', '테이블·봉사료'];   // 상호로 모르는 해외 식당: 테이블 번호·봉사료가 찍힌 영수증
   const totals = {};
   for (const it of r.items || []) {
     let c = CATEGORIES.includes(it.category) ? it.category : (learned['item:' + itemKey(it.name)] || byRules(it.name, ITEM_RULES));

@@ -70,6 +70,7 @@ const DATE_LABEL = /date|datum|data\b|fecha|tarih|日付|利用日|取扱日/i;
 const NOT_DATE_LINE = /[区町市村丁番台]|tel|電話|no[.:#]|#|receipt|detail|mersis|ref/i;
 const YMD_FIRST = ['JPY', 'CNY', 'TWD', 'KRW'];   // 17/11/22 = 2017년 11월 22일
 function date(lines, cur) {
+  lines = lines.filter(l => !/\bptu\b|issued|valid\s*unti|accredit|expir|유효기간/i.test(l));   // 필리핀 영수증의 허가증 발급일(PTU Issued:08-15-2024)·카드 유효기간은 거래일이 아님
   const labeled = lines.filter(l => DATE_LABEL.test(l)), rest = lines.filter(l => !DATE_LABEL.test(l) && !NOT_DATE_LINE.test(l));
   for (const [mode, ls] of [[1, lines], [2, lines], [3, labeled], [3, rest], [4, lines], [5, cur === 'JPY' ? lines : []], [6, labeled]]) {
     const r = date1(ls, cur, mode);
@@ -303,6 +304,11 @@ function parse(rawLines) {
     }
   });
   if (best) r.total = best[1];
+  for (const l of lines) {   // 봉사료(SERVICE CHARGE 250.00): 품목 합계 + 봉사료 = 합계 검산에 씀, 식당 표시
+    if (!/service\s*charge|s\.\s*charge|봉사료/i.test(l)) continue;
+    const mm = MONEY_END.exec(l); if (mm && num(mm[1])) { r.service = num(mm[1]); break; }
+  }
+  if (r.service || lines.some(l => /\btable\s*\d|order\s*:\s*table|#\s*customer|\bpax\b|テーブル|桌/i.test(l))) r.dine_in = true;
   if (r.total != null) {   // 합계 금액이 몇 줄에 찍혔는지 (합계·결제·카드 줄에 같은 금액이 또 있으면 검산 대신 씀)
     const re = new RegExp('(?<![\\d.,])(?:' + NUM + ')(?![\\d])', 'g');
     r.total_seen = lines.filter(l => (fixOcr(l).match(re) || []).some(x => num(x) === r.total)).length;
@@ -392,7 +398,7 @@ function validate(r) {
   else {
     const s = Math.round(r.items.reduce((a, it) => a + (+it.amount || 0), 0) * 100) / 100;
     // 세금이 따로 붙는 나라(미국 등)는 품목 + 세금 = 합계
-    const ok = Math.abs(s - r.total) < 0.015 || (r.vat != null && Math.abs(s + r.vat - r.total) < 0.015);
+    const sv = r.service || 0, ok = [0, sv].some(x => Math.abs(s + x - r.total) < 0.015 || (r.vat != null && Math.abs(s + x + r.vat - r.total) < 0.015));   // 봉사료 포함
     c.push(ok ? ['ok', `품목 합계 ${money(s)} = 합계 ${money(r.total)}`, 'sumOk', [s, r.total]] : ['bad', `품목 합계 ${money(s)} ≠ 합계 ${money(r.total)}`, 'sumBad', [s, r.total]]);
   }
   if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
