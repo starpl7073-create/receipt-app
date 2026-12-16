@@ -77,7 +77,7 @@ const AddrDB = (() => {
 
   // ---- 자료 받기
   async function loadIndex() {
-    if (!INDEX) INDEX = await (await fetch('addr/index.json?v=a1')).json();
+    if (!INDEX) INDEX = await (await fetch('addr/index.json?v=a2')).json();
     return INDEX;
   }
   function filesFor(text) {   // 영수증 글의 시군구 낱말 + 전화 지역번호 -> 받을 파일 번호
@@ -99,7 +99,7 @@ const AddrDB = (() => {
   }
   async function loadFile(k) {
     if (FILES.has(k)) return FILES.get(k);
-    const res = await fetch(`addr/${String(k).padStart(3, '0')}.json.gz?v=a1`);
+    const res = await fetch(`addr/${String(k).padStart(3, '0')}.json.gz?v=a2`);
     const ds = res.body.pipeThrough(new DecompressionStream('gzip'));
     const j = JSON.parse(await new Response(ds).text());
     FILES.set(k, j); return j;
@@ -119,7 +119,7 @@ const AddrDB = (() => {
       if (areas.size) { const near = rows.filter(r => [...areas].some(a => r.f.s.includes(a))); if (near.length) rows = near; }
       for (const r of rows) {
         const [name, branch] = r.f.n[r.i]; const k = r.f.g + '|' + name + '|' + (branch || '');
-        if (seen.has(k)) continue; seen.add(k); out.push({ name, branch: branch || '', how: tag });
+        if (seen.has(k)) continue; seen.add(k); out.push({ name, branch: branch || '', how: tag, u: r.f.u ? r.f.u[r.i] : '' });   // u: 업종 카테고리 글자 (index.json 의 u 목록 순서, '-' 모름)
       }
     };
     const rowsOf = (f, ids) => (ids || []).map(i => ({ f, i }));
@@ -189,7 +189,7 @@ const AddrDB = (() => {
       br = m && !GENERIC.test(m[1]) ? m[1] : '';
       if (!br) { const b = (p >= 0 ? f.t.slice(0, p) : '').match(/([가-힣]{1,8}점)$/); br = b ? b[1] : ''; }
     }
-    return { name: base + (br && !base.includes(br) ? ' ' + br : ''), how: `주소DB ${f.kind}(${f.sh.name}${f.sh.branch ? ' ' + f.sh.branch : ''})`, exact: f.kind === '정확' };
+    return { name: base + (br && !base.includes(br) ? ' ' + br : ''), how: `주소DB ${f.kind}(${f.sh.name}${f.sh.branch ? ' ' + f.sh.branch : ''})`, exact: f.kind === '정확', u: f.sh.u || '' };
   }
 
   // ---- 상호에 적용 (PC ref_check 의 글줄 일치 부분). 이름표(표기)·사람 확인·사전으로 정한 상호는 건드리지 않음
@@ -208,6 +208,8 @@ const AddrDB = (() => {
     if (!keep) r.store = mt.name;
     r.store_src = (src ? src + '+' : '') + (mt.exact ? '주소DB일치' : '주소DB보정');
     r.addr_match = mt.how;
+    const cats = INDEX && INDEX.u, ci = mt.u && mt.u !== '-' ? mt.u.charCodeAt(0) - 97 : -1;   // 상가정보 업종 → 카테고리 (음식점·편의점·약국 …)
+    if (cats && cats[ci]) r.industry_cat = cats[ci];
     return r;
   }
   async function loadSido(names, max = 3e6) {   // 시·도 전체 자료 (너무 크면 안 받음)

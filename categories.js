@@ -50,7 +50,7 @@ const EN_STORE_RULES = [
   ['문화·여가', /billett|ticket|游览|lift|リフト|hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
   ['쇼핑', /gift\s*shop|売店|sports|スポーツ|mall|department|outlet|uniqlo|h&m|zara|duty free|boutique|免税|百貨店|ショップ|商场/i],
 ];
-function storeCategory(store) {
+function storeCategory(store, industry = '') {
   if (/[A-Za-zぁ-んァ-ン一-龥]/.test(store || '') && !/[가-힣]/.test(store || '')) {
     for (const [cat, re] of EN_STORE_RULES) if (re.test(store)) return [cat, '해외 상호'];
     return ['', ''];   // 해외 상호에 한국 브랜드 낱말(CU 등)을 끼워 맞추지 않음
@@ -59,12 +59,13 @@ function storeCategory(store) {
   for (const [cat, brands] of Object.entries(BRAND_CATEGORY))
     for (const b of brands) { const k = norm(b).toLowerCase(); if (k && s.includes(k)) return [cat, '브랜드 ' + b]; }
   if (CONVENIENCE.some(b => s.includes(norm(b).toLowerCase()))) return ['장보기', '편의점'];
+  if (industry && CATEGORIES.includes(industry)) return [industry, '업종 DB'];   // 주소로 찾은 가게의 상가정보 업종
   const c = byRules(store, TYPE_RULES); return c ? [c, '상호'] : ['', ''];
 }
 // learned: { 'store:사업자번호': 카테고리, 'item:품목키': 카테고리 }
 function classify(r, learned = {}) {
   const biz = (r.bizNo || '').replace(/\D/g, '');
-  let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store);
+  let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store, r.industry_cat);
   const totals = {};
   for (const it of r.items || []) {
     let c = CATEGORIES.includes(it.category) ? it.category : (learned['item:' + itemKey(it.name)] || byRules(it.name, ITEM_RULES));
