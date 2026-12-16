@@ -9,7 +9,7 @@ const ITEM_RULES = [
   ["우편·배송", new RegExp("등기|택배|우편|소포|익일특급|퀵서비스|배송비", 'i')],
   ["교통·차량", new RegExp("휘발유|경유|LPG|주유|충전|주차|세차|통행료|하이패스|택시|요소수|엔진오일", 'i')],
   ["의료·건강", new RegExp("진료|처방|조제|약$|정$|캡슐|시럽|파스|밴드|마스크|소독|연고|비타민|영양제|타이레놀|판콜|게보린", 'i')],
-  ["식비", new RegExp("버거|치킨|피자|도시락|김밥|라면|우동|국밥|찌개|탕$|백반|정식|덮밥|볶음밥|짜장|짬뽕|탕수육|돈까스|돈가스|초밥|회$|삼겹|갈비|불고기|족발|보쌈|떡볶이|순대|샌드위치|샐러드|파스타|스테이크|냉면|칼국수|만두|세트|식사|정식|배달비|배달팁|공기밥", 'i')],
+  ["식비", new RegExp("해장국|곰탕|설렁탕|감자탕|어탕|쭈꾸미|주꾸미|불고기|곱창|막창|닭갈비|수육|전골|비빔밥|쌈밥|밀면|국수|아구찜|제육|버거|치킨|피자|도시락|김밥|라면|우동|국밥|찌개|탕$|백반|정식|덮밥|볶음밥|짜장|짬뽕|탕수육|돈까스|돈가스|초밥|회$|삼겹|갈비|불고기|족발|보쌈|떡볶이|순대|샌드위치|샐러드|파스타|스테이크|냉면|칼국수|만두|세트|식사|정식|배달비|배달팁|공기밥", 'i')],
   ["카페·간식", new RegExp("커피|아메리카노|라떼|카푸치노|에스프레소|칸타타|티오피|TOP|바리스타|프라푸치노|스무디|에이드|주스|쥬스|음료|생수|아이시스|삼다수|제주|탄산|콜라|사이다|펩시|환타|밀크티|녹차|홍차|우유|요구르트|요거트|아이스크림|빙수|과자|스낵|초콜릿|초코|사탕|젤리|껌|빵|케이크|쿠키|도넛|마카롱|와플|붕어빵", 'i')],
   ["장보기", new RegExp("계란|달걀|쌀$|두부|콩나물|양파|대파|감자|고구마|당근|배추|김치|돼지|소고기|닭고기|정육|생선|고등어|과일|사과|바나나|딸기|귤|포도|채소|야채|햄$|소시지|참치|식용유|간장|고추장|된장|설탕|소금|밀가루", 'i')],
   ["생활용품", new RegExp("종이컵|컵$|휴지|화장지|키친타올|물티슈|세제|섬유유연제|락스|주방|수세미|랩$|호일|지퍼백|비닐|봉투|쓰레기|건전지|배터리|전구|형광등|칫솔|치약|샴푸|린스|바디|비누|면도|생리대|기저귀|공구|드라이버|스크류|나사|볼트|너트|와샤|못$|몰딩|테이프|가위|칼$|커터|접착|본드|실리콘|철물|페인트", 'i')],
@@ -21,7 +21,7 @@ const ITEM_RULES = [
 const TYPE_RULES = [
   ["보험", new RegExp("손해보험|생명보험|화재보험|해상보험|손보$|생명$|보험료", 'i')],
   ["카페·간식", new RegExp("커피|카페|제과|베이커리|빵|디저트|아이스크림|음료|떡|도넛|와플|빙수|차\\s?전문", 'i')],
-  ["식비", new RegExp("음식|식당|한식|중식|일식|양식|분식|치킨|피자|햄버거|버거|패스트푸드|주점|호프|포차|고기|구이|국밥|면옥|반점|김밥|도시락|뷔페|횟집|초밥|족발|보쌈|찜|탕|레스토랑|키친|푸드", 'i')],
+  ["식비", new RegExp("해장국|곰탕|설렁탕|감자탕|어탕|쭈꾸미|주꾸미|불고기|곱창|막창|닭갈비|칼국수|국수|밀면|밥집|음식|식당|한식|중식|일식|양식|분식|치킨|피자|햄버거|버거|패스트푸드|주점|호프|포차|고기|구이|국밥|면옥|반점|김밥|도시락|뷔페|횟집|초밥|족발|보쌈|찜|탕|레스토랑|키친|푸드", 'i')],
   ["의료·건강", new RegExp("약국|의원|병원|치과|한의원|의료|보건|검진|안과|피부과|정형외과|내과|이비인후과|소아과|요양", 'i')],
   ["교통·차량", new RegExp("주유|충전소|주차|세차|자동차|카센터|정비|타이어|택시|렌터카|운송", 'i')],
   ["우편·배송", new RegExp("우체국|우편|택배|물류|퀵", 'i')],
@@ -43,7 +43,7 @@ function byRules(text, rules) { const t = norm(text); if (!t) return ''; for (co
 const EN_STORE_RULES = [
   ['의료·건강', /pharmacy|drug|drugstore|clinic|hospital|medical|dental|watsons|mercury|farmacia|cl[ií]nica|薬|ドラッグ|アインズ|マツモトキヨシ|药/i],
   ['카페·간식', /cafe|café|coffee|starbucks|bakery|dessert|tea\b|donut|ice cream|panader[ií]a|カフェ|珈琲|コーヒー|咖啡/i],
-  ['식비', /restaurant|restaurante|grill|kitchen|bistro|diner|eatery|bbq|burger|pizza|jollibee|mcdonald|kfc|chowking|noodle|ramen|sushi|taquer[ií]a|comedor|ラーメン|拉麺|食堂|寿司|餐厅|饭店/i],
+  ['식비', /restaurant|restaurante|grill|kitchen|bistro|diner|eatery|bbq|burger|pizza|jollibee|mcdonald|kfc|chowking|noodle|ramen|sushi|taquer[ií]a|comedor|curry|gastro|pizzeria|ラーメン|拉麺|拉麵|食堂|寿司|鮨|餐厅|饭店|料理|麺|饺子|餃子|カレー|喰処|食事処|焼肉|居酒屋|酒場|和牛|ピッツァ|蓬莱|勝牛|魚萬|くまげら|kumagera/i],
   ['장보기', /supermarket|grocery|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|スーパー|超市/i],
   ['교통·차량', /taxi|grab|uber|airline|petron|shell|caltex|gas station|parking|toll|railway|pemex|gasolinera|eneos|レンタカー|駐車|加油站/i],
   ['문화·여가', /hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
