@@ -109,6 +109,12 @@ async function list(from, to) {
   const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&household_id=eq.${m.household_id}&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
   return (await api('/rest/v1/rc_receipts?' + q)).json();
 }
+// 우리집에서 PC·사람이 확인한 상호 목록 (글자가 조금 틀리게 읽힌 상호를 맞추는 데 씀)
+async function knownStores() {
+  const m = await me();
+  const rows = await (await api(`/rest/v1/rc_receipts?select=store&household_id=eq.${m.household_id}&store_src=eq.${encodeURIComponent('확인')}&limit=5000`)).json();
+  return [...new Set(rows.map(r => r.store).filter(Boolean))];
+}
 // 카드 종류 기억(우리집 공유): 카드사 + 앞자리 + 끝자리 -> 개인/법인
 async function loadCards() {
   const rows = await (await api('/rest/v1/rc_cards?select=company,head,last4,kind')).json();
@@ -124,5 +130,5 @@ async function saveCard(c, kind, old = []) {
 async function members() { const m = await me(); return (await api(`/rest/v1/rc_members?household_id=eq.${m.household_id}&select=user_id,name`)).json(); }
 // 로그인한 사람 이름 (카카오·구글 프로필)
 async function profileName() { try { const u = await (await api('/auth/v1/user')).json(); const md = u.user_metadata || {}; return md.name || md.full_name || md.nickname || md.preferred_username || ''; } catch (e) { return ''; } }
-return { uploadPhoto, list, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+return { uploadPhoto, list, knownStores, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();

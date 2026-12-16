@@ -569,6 +569,23 @@ const RP = (() => {
     }
     return name;
   }
+  // 우리집에서 이미 확인된 상호와 글자 한두 개만 모양이 비슷하게 다르면 그 상호로 맞춤 (울산간절꽃DT점 → 울산간절곶DT점)
+  // 길이가 같고, 다른 글자가 2개 이하, 모양 비용 합 2 이하이며, 두 번째로 가까운 상호보다 확실히 가까울 때만
+  function snapKnown(r, list) {
+    if (!r.store || !list || !list.length) return r;
+    const n = x => String(x || '').replace(/\s/g, ''), s = [...n(r.store)];
+    if (list.some(k => n(k) === s.join(''))) return r;
+    let best = null, second = Infinity;
+    for (const k of new Set(list)) {
+      const t = [...n(k)]; if (t.length !== s.length || t.length < 5) continue;
+      let cost = 0, diff = 0;
+      for (let i = 0; i < t.length && cost <= 2; i++) if (s[i] !== t[i]) { diff++; cost += s[i].toLowerCase() === t[i].toLowerCase() ? 0.2 : glyphCost(s[i], t[i]); }
+      if (!diff || diff > 2 || cost > 2) continue;
+      if (!best || cost < best[0]) { second = best ? best[0] : second; best = [cost, k]; } else second = Math.min(second, cost);
+    }
+    if (best && second - best[0] >= 0.5) { r.store_read = r.store; r.store = best[1]; r.store_src = '사전보정(확인 상호)'; }
+    return r;
+  }
   const SIDO = '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주'.split(' ');
   function placesOf(text) {   // 영수증 주소의 시·도와 시·군 이름 (글자가 조금 틀려도)
     const out = new Set();
@@ -873,6 +890,6 @@ const RP = (() => {
     return r;
   }
 
-  return { bankSlip, glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, bendOf, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt };
+  return { bankSlip, glyphCost, decideTotal, decideStore, menuBrand, fuzzyChain, fixStore, fixName, placesOf, setNames, useContext, setChains, groupRows, bendOf, applyCorrections, parse, parseDate, validate, pickStore, headerBottom, storeScore, cleanStore, sim, bizValid, fmt, snapKnown };
 })();
 if (typeof module !== 'undefined') module.exports = RP;

@@ -538,6 +538,10 @@ async function processFile(file, cap, ocr = OCR, st = setSt) {
       StoreJudge.apply(r, all, RP.glyphCost, ids);
       const sd = StoreJudge.sidoOf(texts.join('\n')); if (sd.length === 1) { const g = ls.get('regions', {}); g[sd[0]] = (g[sd[0]] || 0) + 1; ls.set('regions', g); }
     } catch (e) { console.warn('전체 판단', e); }
+    try {   // 우리집에서 확인된 상호와 한두 글자만 비슷하게 다르면 맞춤 (울산간절꽃DT점 → 울산간절곶DT점). 목록은 앱을 열 때 한 번 받음
+      if (!window.KNOWN_STORES && SB.signedIn() && SB.knownStores) window.KNOWN_STORES = await SB.knownStores().catch(() => []);
+      RP.snapKnown(r, (window.KNOWN_STORES || []).concat(Object.keys(dict.known || {})));
+    } catch (e) { console.warn('확인된 상호', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
     CAT.classify(r, dict.cats || {});
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
