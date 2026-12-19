@@ -103,6 +103,7 @@ details.raw pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding
 </style>
   <div id="work" hidden><div class="wkh"><span>방금 찍은 영수증</span><button type="button" id="wkClose">닫기</button></div>
   <section class="batchk" id="batchKinds" hidden></section>
+  <section id="retakeBar" hidden></section>
   <section id="blankBox" hidden></section>
   <section id="result"></section></div>
 <style>
@@ -395,6 +396,13 @@ main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
 #blankBox>b{display:block;font-size:17px}#blankBox>small{display:block;font-size:14px;margin:4px 0 12px}
 .bl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.bl img{width:72px;height:96px;object-fit:cover;border-radius:10px}.bl button{font-size:14px}
 #blRetry{width:100%;min-height:52px;border:0;background:var(--g2);color:#fff;font-weight:700}
+/* 다시 찍기 */
+#retakeBar{background:var(--amber);border-radius:20px;padding:14px 16px;margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+#retakeBar[hidden]{display:none}#retakeBar b{display:block;font-size:16px}#retakeBar small{display:block;font-size:13px;margin-top:2px}
+#retakeBar button{min-height:40px;border-radius:20px;font-size:14px;font-weight:600;flex:none}
+.retakebtn{width:100%;margin-top:12px;min-height:46px;border-radius:12px;font-weight:700}
+.rw[data-id]{cursor:pointer}.rwAct{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 12px 52px;font-size:13px;color:var(--mute)}
+.rwAct button{min-height:38px;border-radius:19px;font-size:14px;font-weight:700;background:var(--g);color:#fff;border:1px solid var(--g);flex:none}
 /* 보관함 */
 #boxDlg{color:var(--ink)}
 .bx-top{display:grid;grid-template-columns:48px 1fr 48px;background:linear-gradient(120deg,#003c33,#00604c);padding:calc(10px + env(safe-area-inset-top)) 8px 12px}
@@ -488,6 +496,6 @@ main{padding-bottom:calc(170px + env(safe-area-inset-bottom))!important}
 <script src="linemodel.js?v=fix2"></script>
 <script src="sb.js?v=ks1"></script>
 <script src="merge.js?v=mg1"></script>
-<script src="app.js?v=mg1"></script>
+<script src="app.js?v=rt1"></script>
 </body>
 </html>

@@ -136,6 +136,7 @@ async function flush() {
         } catch (e) { markUploaded(x.id, false, e.message); stop = true; }
       }
     }));
+    if (useSb && !stop) await retirePending();
   } finally { flushing = false; showQueue(); if (flushAgain) setTimeout(flush, 0); }
 }
 // 사진은 읽기 시작할 때 바로 올리기 시작 (글자 읽는 동안 올라감). 결과는 다 읽은 뒤 저장할 때 이 사진에 붙임
@@ -303,7 +304,7 @@ async function oddRows(today) {
   const have = new Set(far.map(r => r.id));
   return far.concat(hist().filter(h => !have.has(h.id) && (!h.date || h.date > today)));
 }
-const boxRow = r => `<div class="rw">${ico(catOf(r))}<div>${esc(r.store || T('noStore'))}<small>${esc(I18N.catName(catOf(r)))}${r.card ? ' · ' + esc(r.card) : ''}${r.kind && r.kind !== '미분류' ? ' · ' + esc(I18N.kindName(r.kind)) : ''}</small></div><b>${moneyHtml(r.total, r.cur)}</b></div>`;
+const boxRow = r => `<div class="rw" data-id="${esc(r.id)}">${ico(catOf(r))}<div>${esc(r.store || T('noStore'))}<small>${esc(I18N.catName(catOf(r)))}${r.card ? ' · ' + esc(r.card) : ''}${r.kind && r.kind !== '미분류' ? ' · ' + esc(I18N.kindName(r.kind)) : ''}</small></div><b>${moneyHtml(r.total, r.cur)}</b></div>`;
 function diffHtml(d, same) { return Math.abs(d) < 1 ? ['same', same] : d > 0 ? ['up', '▲ ' + mny(d)] : ['dw', '▼ ' + mny(-d)]; }
 function boxCompare(a, b, A, B, s, isCard) {
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (a[y] || 0) - (a[x] || 0) || (b[y] || 0) - (b[x] || 0));
@@ -337,6 +338,7 @@ async function drawBox() {
   const fmt = new Intl.DateTimeFormat(document.documentElement.lang || 'ko', { day: 'numeric', weekday: 'long' });
   let html = [...days].map(([d, l]) => `<div class="dy"><span>${esc(fmt.format(new Date(d + 'T12:00')))}</span><span>${mny(l.reduce((t, r) => t + (I18N.convert(r.total, r.cur || 'KRW') || 0), 0))}</span></div><div class="cd gp">${l.map(boxRow).join('')}</div>`).join('');
   const o = odd.filter(r => r.total && dashPass(r, who, dKind));
+  bxRows = a.concat(o);
   if (o.length) html += `<div class="dy"><span>날짜를 확인해 주세요 (합계에서 뺌)</span></div><div class="cd gp">${o.map(boxRow).join('')}</div>`;
   $('bxBody').innerHTML = html || '<p class="empty">이 달에 찍은 영수증이 없어요.</p>';
 }
@@ -347,6 +349,19 @@ $('bxTabs').addEventListener('click', e => { const b = e.target.closest('button'
 $('dWho').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dWho = b.dataset.w; drawBox(); } });
 $('dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dKind = b.dataset.k; drawBox(); } });
 $('bxClose').addEventListener('click', () => $('boxDlg').close());
+let bxRows = [];   // 지금 보관함에 보이는 줄 (다시 찍기 대상 찾기용)
+$('bxBody').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-rt]');
+  if (btn) { const r = bxRows.find(x => x.id === btn.dataset.rt); if (r) startRetake({ id: r.id, store: r.store, total: r.total, cur: r.cur, date: r.date }); return; }
+  const row = e.target.closest('.rw[data-id]'); if (!row) return;
+  const open = row.nextElementSibling && row.nextElementSibling.classList.contains('rwAct');
+  $('bxBody').querySelectorAll('.rwAct').forEach(x => x.remove());
+  if (open) return;
+  const r = bxRows.find(x => x.id === row.dataset.id); if (!r) return;
+  const mine = !SB.signedIn() || !r.owner || !dMe || r.owner === dMe.user_id;
+  row.insertAdjacentHTML('afterend', mine ? `<div class="rwAct"><span>흐리거나 잘렸으면</span><button type="button" data-rt="${esc(r.id)}">다시 찍기</button></div>`
+    : '<div class="rwAct"><span>찍은 사람만 다시 찍을 수 있어요</span></div>');
+});
 
 // 읽는 중 표시는 아래 버튼 위에, 방금 찍은 영수증은 맨 위에. 할 일이 없으면 둘 다 숨김
 let stTimer = null;
@@ -355,7 +370,7 @@ function syncDock() {
   $('dockSt').classList.toggle('idle', !t || t === T('ready'));
   if ($('pg').style.width === '100%' && !$('cam').disabled) stTimer = setTimeout(() => $('dockSt').classList.add('idle'), 6000);
 }
-function syncWork() { $('work').hidden = !$('result').firstChild && $('batchKinds').hidden && $('blankBox').hidden; $('wkClose').hidden = !$('batchKinds').hidden; }
+function syncWork() { $('work').hidden = !$('result').firstChild && $('batchKinds').hidden && $('blankBox').hidden && $('retakeBar').hidden; $('wkClose').hidden = !$('batchKinds').hidden; }
 new MutationObserver(syncDock).observe($('st'), { childList: true, characterData: true, subtree: true });
 new MutationObserver(syncDock).observe($('cam'), { attributes: true, attributeFilter: ['disabled'] });
 new MutationObserver(syncWork).observe($('result'), { childList: true });
@@ -431,8 +446,52 @@ function drawBlanks() {
 $('blankBox').addEventListener('click', async e => {
   if (e.target.id === 'blRetry') return $('btnCam').click();
   const b = e.target.closest('button[data-b]'); if (!b) return;
-  const x = blanks.splice(+b.dataset.b, 1)[0]; drawBlanks(); await keepItem(x);
+  const x = blanks.splice(+b.dataset.b, 1)[0]; drawBlanks(); if (retakeFor) await replaceWith(retakeFor, x); else await keepItem(x);
 });
+// ===== 다시 찍기: 흐리거나 잘린 영수증을 새 사진으로 바꿈 =====
+// 새 사진은 새 기록으로 저장(retake_of = 옛 id)하고, 옛 기록에는 replaced_by 표시만 남김.
+// 옛 기록은 합계·목록에서 빠지지만 지우지 않음 → 옛 사진·결과는 PC로 가서 학습 자료로 씀.
+let retakeFor = null;   // { id, store, total, cur, date }
+function drawRetake() {
+  const t = retakeFor, box = $('retakeBar');
+  box.hidden = !t;
+  box.innerHTML = t ? `<span><b>다시 찍는 중</b><small>${esc(t.store || T('noStore'))} · ${t.total != null ? esc(I18N.money(t.total, t.cur || 'KRW')) : ''}${t.date ? ' · ' + esc(t.date) : ''}<br>새 사진이 이 기록을 대신해요.</small></span><button type="button" id="rtCancel">취소</button>` : '';
+  syncWork();
+}
+function startRetake(t) {
+  if ($('cam').disabled) return;
+  retakeFor = t; drawRetake();
+  if ($('boxDlg').open) $('boxDlg').close();
+  scrollTo(0, 0);
+  $('btnCam').click();
+}
+$('retakeBar').addEventListener('click', e => { if (e.target.id === 'rtCancel') { retakeFor = null; drawRetake(); } });
+async function retirePending() {
+  const a = ls.get('retire', []); if (!a.length) return;
+  const left = [];
+  for (const x of a) {
+    try { if (!(await SB.retire(x.old, x.new)) && Date.now() - x.at < 7 * 864e5) left.push(x); }   // 옛 기록이 아직 안 올라갔으면 다음에 다시 (일주일까지)
+    catch (e) { left.push(x); }
+  }
+  ls.set('retire', left);
+  dCache = {}; drawStats();
+}
+async function replaceWith(t, x) {
+  const r = x.json.result;
+  r.retake_of = t.id; x.json.retake_of = t.id;
+  r.retake_prev = { store: t.store || '', total: t.total ?? null, date: t.date || '' };
+  // 옛 기록이 아직 폰 대기열에 있으면 거기에 표시 (올라갈 때 같이 감)
+  const q = (await qAll()).find(y => y.id === t.id);
+  if (q) { q.json.result.replaced_by = x.id; q.json.replaced_by = x.id; await qPut(q); }
+  if (SB.signedIn()) { const a = ls.get('retire', []);   // 대기열에 있던 옛 기록이 마침 올라가는 중일 수도 있어서 서버에도 따로 표시
+    a.push({ old: t.id, new: x.id, at: Date.now() }); ls.set('retire', a); }
+  ls.set('hist', hist().filter(h => h.id !== t.id));
+  if (lastItem && lastItem.id === t.id) lastItem = null;
+  retakeFor = null; drawRetake();
+  const it = await keepItem(x);   // 저장 → flush 끝에 옛 기록 표시
+  setSt('다시 찍은 사진으로 바꿨어요', 1);
+  return it;
+}
 async function keepItem(item) {
   const { id, blob, json } = item, r = json.result;
   if (!photoUp[id]) startPhoto(id, blob);
@@ -653,6 +712,7 @@ function drawResult(r, checks, status, ocrText, ms) {
     ${r.discount ? `<div class="meta">${esc(T('discount'))} -${esc(I18N.money(r.discount, cur))}</div>` : ''}
     <div class="total"><span>${esc(T('total'))}</span><b>${moneyHtml(r.total, cur, true)}</b></div>
     <ul class="checks">${checks.map(([t, m, code, args]) => `<li class="${t}">${esc(I18N.chk(code, (args || []).map(v => typeof v === 'number' ? I18N.num(v) : v), m))}${code === 'storeNew' ? ` <button type="button" class="okbtn" id="btnStoreOk">${esc(T('storeOk'))}</button>` : ''}</li>`).join('')}</ul>
+    <button type="button" class="retakebtn" id="btnRetake">흐리거나 잘렸으면 다시 찍기</button>
     ${SB.signedIn() ? '' : `<button type="button" class="sharebtn" id="btnShare">${esc(T('send'))}</button>`}
     <div class="up" id="upNote">${SB.signedIn() ? '저장하는 중…' : ls.get('tok', null) ? esc(T('upAuto')) : esc(T('upShare'))}</div>
     <details class="raw"><summary>${esc(T('raw'))}</summary><pre>${esc(ocrText)}</pre></details>
@@ -661,6 +721,7 @@ function drawResult(r, checks, status, ocrText, ms) {
 
 $('result').addEventListener('click', async e => {
   if (e.target.id === 'btnShare' && lastItem) return shareItem(lastItem);
+  if (e.target.id === 'btnRetake' && lastItem) { const r = lastItem.json.result || {}; return startRetake({ id: lastItem.id, store: r.store, total: r.total, cur: r.currency, date: r.date }); }
   if (e.target.id === 'btnStoreOk' && lastItem) { const v = ($('storeIn').value || '').trim(); if (!v) return; await confirmStore(v); const j = lastItem.json; drawResult(j.result, j.checks, j.status, j.ocr_text, j.ms); return; }
   const b = e.target.closest('#kindSeg button'); if (!b || !lastItem) return;
   await applyKind(lastItem, b.dataset.kind);
@@ -778,6 +839,8 @@ async function runFiles(files, cap) {
     // 여러 장: 일꾼 수(폰은 최대 2)만큼 동시에 읽고, 다 읽은 장부터 바로 저장·업로드
     // 한 장: 지금과 똑같이 진행 표시
     const n = files.length, lanes = n > 1 ? Math.min(OCRP.N, n) : 1, res = new Array(n);
+    const rt = n === 1 ? retakeFor : null;   // 다시 찍기는 한 장일 때만 (여러 장을 고르면 평소처럼 새로 저장)
+    if (n > 1 && retakeFor) { retakeFor = null; drawRetake(); }
     let joined = 0;
     let next = 0, fin = 0;
     const tick = () => { batchTag = n > 1 ? `${fin}/${n} ${T('batchDone')} · ` : ''; };
@@ -787,11 +850,12 @@ async function runFiles(files, cap) {
       const ocr = OCRP.lane(k);
       while (next < n) {
         const i = next++;
-        try { res[i] = await processFile(files[i], cap ? { ...cap } : null, ocr, bst, n > 1); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
+        try { res[i] = await processFile(files[i], cap ? { ...cap } : null, ocr, bst, n > 1 || !!rt); } catch (e) { setSt(T('fail', e.message), 0); console.error(e); }
         fin++; if (n > 1) bst(T('batchReading'));
       }
     }));
     if (n > 1) { const all = mergeParts(res.filter(Boolean)); for (const x of all) done.push(await keepItem(x)); joined = res.filter(Boolean).length - all.length; }
+    else if (rt) { if (res[0]) done.push(await replaceWith(rt, res[0])); }
     else for (const x of res) if (x) done.push(x);
     if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n) + (joined ? ` · 나눠 찍은 영수증 ${joined}장은 앞 사진에 이어 붙였어요` : ''), 1); }
     if (files.length > 1) drawBatchKinds(done);

@@ -106,8 +106,17 @@ async function save(x) {
 // 우리집 영수증 (기간). 통계용 칸만
 async function list(from, to) {
   const m = await me();   // 운영자 계정은 남의 것도 읽을 수 있으므로 내 공간만 꼭 걸러서
-  const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&household_id=eq.${m.household_id}&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
+  const q = `select=client_id,date,total,currency,category,store,card_company,card_last4,card_kind,owner_id&result->>replaced_by=is.null&household_id=eq.${m.household_id}&date=gte.${from}&date=lte.${to}&order=date.desc&limit=5000`;
   return (await api('/rest/v1/rc_receipts?' + q)).json();
+}
+// 다시 찍기: 옛 기록에 '새 기록으로 바뀜' 표시만 남김 (지우지 않음 → 옛 사진·결과는 PC로 가서 학습 자료로 씀)
+// 돌려주는 값: true = 표시함, false = 아직 서버에 없음 (폰 대기열에 있으면 거기서 표시)
+async function retire(oldId, newId) {
+  const rows = await (await api(`/rest/v1/rc_receipts?client_id=eq.${encodeURIComponent(oldId)}&select=result`)).json();
+  if (!rows.length) return false;
+  const result = { ...(rows[0].result || {}), replaced_by: newId };
+  await api(`/rest/v1/rc_receipts?client_id=eq.${encodeURIComponent(oldId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ result }) });
+  return true;
 }
 // 우리집에서 PC·사람이 확인한 상호 목록 (글자가 조금 틀리게 읽힌 상호를 맞추는 데 씀)
 async function knownStores() {
@@ -130,5 +139,5 @@ async function saveCard(c, kind, old = []) {
 async function members() { const m = await me(); return (await api(`/rest/v1/rc_members?household_id=eq.${m.household_id}&select=user_id,name`)).json(); }
 // 로그인한 사람 이름 (카카오·구글 프로필)
 async function profileName() { try { const u = await (await api('/auth/v1/user')).json(); const md = u.user_metadata || {}; return md.name || md.full_name || md.nickname || md.preferred_username || ''; } catch (e) { return ''; } }
-return { uploadPhoto, list, knownStores, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
+return { uploadPhoto, retire, list, knownStores, members, loadCards, saveCard, signIn, signUp, signOut, oauth, handleOAuth, token, me, join, profileName, save, email: () => (get('sb_sess') || {}).email || '', signedIn: () => !!get('sb_sess') };
 })();
