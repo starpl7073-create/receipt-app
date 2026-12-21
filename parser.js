@@ -850,8 +850,17 @@ const RP = (() => {
     const v = [...P][0]; if (r.supply > 0 && (v < r.supply || T < r.supply * 1.5)) { r.total = T0; return; }
     r.total_rule = T; r.total = v; r.total_src = '원 기호 겹침 → 카드 승인 금액'; r.totalSure = r.supply > 0;
   }
+  // 할인 영수증: '총합계 10,960 / 할인 -2,792 / 원단위절사 -8 / 결제금액 8,160' 에서 이름표가 깨져(결제급액) 할인 전 금액을 고른 경우
+  function discountTotal(r, texts) {
+    const d = +r.discount || 0, T = r.total; if (!(d > 0 && T > d)) return;
+    const P = new Map();
+    for (const l of texts) { if (!/결제|신용|카드|승인/.test(strip(l)) || /할인|번호|포인트|적립/.test(strip(l))) continue;
+      for (const m of moneysOf(l)) { const g = T - d - m.value; if (g >= 0 && g < 10) P.set(m.value, (P.get(m.value) || 0) + 1); } }
+    const c = [...P].filter(([, n]) => n >= 2); if (c.length !== 1 || texts.some(l => moneysOf(l).some(m => m.value === T) && /결제|신용|카드|승인/.test(strip(l)) && !/할인/.test(strip(l)))) return;
+    r.total_rule = T; r.total = c[0][0]; r.total_src = '합계-할인 = 카드 결제'; r.totalSure = true;
+  }
   function decideTotal(r, texts, lm) {
-    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} try { negativeTotal(r, texts); wonTotal(r, texts); } catch (e) {} return out;
+    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} try { negativeTotal(r, texts); wonTotal(r, texts); } catch (e) {} try { discountTotal(r, texts); } catch (e) {} return out;
   }
   function decideTotal0(r, texts, lm) {
     const lines = texts, k = l => strip(l).toLowerCase(), C = new Map();
