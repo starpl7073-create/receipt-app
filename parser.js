@@ -83,6 +83,7 @@ const RP = (() => {
 
   // ---------- 숫자
   function fixNumbers(line) {
+    line = line.replace(/(?<![\d.,])(\d{1,3}),\s?(?=[0OoCcD]{3}(?![0-9A-Za-z가-힣]))(?=[0Oo]*[CcD])([0OoCcD]{3})/g, '$1,000');   // 160, COC · 5,CO0 → 160,000 (0을 C로 읽음, 00으로 끝나는 금액만)
     let s = line.replace(/[0-9OoIl|][0-9OoIl|,.]*[0-9OoIl|]/g, t => {
       const d = [...t].filter(c => c >= '0' && c <= '9').length;
       return d >= Math.max(1, t.length >> 1) ? t.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1') : t;
@@ -214,10 +215,11 @@ const RP = (() => {
       if (c8.size === 1) r.approval = [...c8][0];
     }
     for (const l of lines) {
-      const m = l.match(/(?:^|[\s\[(])(?:상\s*호\s*명?|(?<=^|\s)[0Oㅇ○]\s*호(?=\s*[:：])|가\s*맹\s*점\s*명|[가-힣]{0,2}문\s*매\s*장|주\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
+      const m = l.match(/(?:^|[\s\[(/])(?:상\s*호\s*명?|(?<=^|\s)[0Oㅇ○]\s*호(?=\s*[:：])|가\s*맹\s*점\s*명|[가-힣]{0,2}문\s*매\s*장|주\s*매\s*장|매\s*장\s*명|점\s*포\s*명|병\s*원\s*명|요\s*양\s*기\s*관\s*명)\s*[\]):：]\s*(.+)/) ||
         l.match(/^\s*(?:상호명?|가맹점명|매장명|점포명|병원명|요양기관명)\s+(?=[가-힣A-Za-z])(.+)/) ||
         l.match(/^\s*\[\s*(?:상\s*호|가맹점|가\s*게|매\s*장|점\s*포)\s*\]\s*(.+)/);   // 줄 맨 앞 라벨은 콜론 없이도, [가맹점]OO
       if (m) m[1] = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '');
+      if (m) m[1] = m[1].replace(/(?<=[가-힣])\s*\/\s*(?=[(가-힣])/g, ' ');   // 상호/매장명: 가나다/(라마)바사점 → 가나다 (라마)바사점 (지어낸 예)
       if (m && /[가-힣A-Za-z]{2,}/.test(m[1]) && storeScore(m[1], 1)[0] >= 2) { r.store = m[1].replace(/\s*(대표|사업자|tel|전화|결제방식|결제|거래일시|원산지).*/i, '').trim(); r.store_src = 'label'; break; }
     }
     if (!r.store) for (const l of lines) {   // 카드 단말기 전표(KIS 등): '대표자(TEL:0212345678)   상호' → 전화 칸 오른쪽이 상호
