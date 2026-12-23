@@ -461,7 +461,7 @@ const RP = (() => {
     return null;
   }
   function pickStore(r, lines, cands, stores) {
-    if (r.store_src === 'label' && r.store) return [r.store, '표기'];
+    if (r.store_src === 'label' && r.store) return [r.store.replace(/^(.{2,}?)\s+(신협|새마을금고)$/, '$1'), '표기'];   // 영수증 용지 바탕 무늬('신협')가 매장명 줄에 붙어 읽힘
     if (r.store_src === 'tel' && r.store) {   // 처음 보는 가게면 사람 확인을 한 번 거침
       const kb = r.bizOk ? (stores || {})[r.bizNo] : null;
       return kb ? [kb, '사업자번호사전'] : [cleanStore(r.store) || r.store, '전표'];
