@@ -291,6 +291,7 @@ const RP = (() => {
     for (let i = top >= 0 && end - top > 1 ? top + 1 : 0; i < end;) {
       const l = lines[i], k = key(l);
       if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
+      if (/(^|\D)0\d{1,2}-?\d{3,4}-?\d{4}(\D|$)/.test(l) && !/\d,\d{3}/.test(l) || /입차|출차|주차시간/.test(k)) { i++; continue; }   // 전화번호 줄·주차 시각 줄은 품목 아님
       if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
       if (maker && /^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(l) && i + 1 < end && !/^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(lines[i + 1]) && /\d,\d{3}/.test(lines[i + 1]) && !/\d,\d{3}/.test(l)) {
         makerName = l; i++; continue;
@@ -335,6 +336,7 @@ const RP = (() => {
   function validate(r) {
     const c = [], s = r.items.reduce((a, it) => a + (+it.amount || 0), 0);
     if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
+    else if (r.total === 0 && r.total_src === '0원 영수증') c.push(['ok', '0원 영수증 (전액 할인)', 'zeroOk']);
     else if (!r.items.length) c.push(r.totalSure && /^\d{8}$/.test(r.approval) && r.date ? ['ok', '품목 없는 카드 전표 (합계 확인됨)', 'slipOk'] : ['bad', '품목을 찾지 못함', 'noItems']);
     else {
       const net = s - (+r.discount || 0);
@@ -859,8 +861,13 @@ const RP = (() => {
     const c = [...P].filter(([, n]) => n >= 2); if (c.length !== 1 || texts.some(l => moneysOf(l).some(m => m.value === T) && /결제|신용|카드|승인/.test(strip(l)) && !/할인/.test(strip(l)))) return;
     r.total_rule = T; r.total = c[0][0]; r.total_src = '합계-할인 = 카드 결제'; r.totalSure = true;
   }
+  // 전액 할인된 주차 영수증 등: '영수금액:0' → 0원 (못 찾음이 아님)
+  function zeroTotal(r, texts) {
+    if (r.total != null) return;
+    if (texts.some(l => /^(영수|결제|받을|청구|수납)\s*금\s*액\s*[:：]?\s*0\s*원?\s*$/.test(strip(l)))) { r.total = 0; r.total_src = '0원 영수증'; r.totalSure = true; }
+  }
   function decideTotal(r, texts, lm) {
-    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} try { negativeTotal(r, texts); wonTotal(r, texts); } catch (e) {} try { discountTotal(r, texts); } catch (e) {} return out;
+    const out = decideTotal0(r, texts, lm); try { orderTotal(r, texts); } catch (e) {} try { negativeTotal(r, texts); wonTotal(r, texts); } catch (e) {} try { discountTotal(r, texts); zeroTotal(r, texts); } catch (e) {} return out;
   }
   function decideTotal0(r, texts, lm) {
     const lines = texts, k = l => strip(l).toLowerCase(), C = new Map();
