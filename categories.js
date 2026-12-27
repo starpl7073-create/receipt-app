@@ -62,8 +62,31 @@ function storeCategory(store, industry = '') {
   if (industry && CATEGORIES.includes(industry)) return [industry, '업종 DB'];   // 주소로 찾은 가게의 상가정보 업종
   const c = byRules(store, TYPE_RULES); return c ? [c, '상호'] : ['', ''];
 }
-// learned: { 'store:사업자번호': 카테고리, 'item:품목키': 카테고리 }
-function classify(r, learned = {}) {
+// 우리집에서 확인된 영수증의 가게별 카테고리 기억. rows: [{ store, biz, category }] (biz 는 검증된 사업자번호만)
+// 같은 가게가 늘 같은 카테고리였을 때만 씀. 엇갈린 가게와 '기타'는 기억하지 않음
+// 살 때마다 달라지는 가게(편의점·마트·잡화점·드러그스토어)는 세 번 넘게 똑같을 때만
+const VARY_RE = /편의점|마트|슈퍼|cspace|^cu|gs25|이마트24|세븐일레븐|미니스톱|7-?eleven|lawson|ローソン|family\s?mart|ファミリーマート|セイコーマート|seicomart|ドン[・.]?キホーテ|donki|다이소|올리브영|co-?op|supermarket|drug|ドラッグ|アインズ/i;
+const shopKey = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function shopMemory(rows) {
+  const m = {}, put = (k, c) => { (m[k] = m[k] || []).push(c); };
+  for (const x of rows || []) {
+    if (!CATEGORIES.includes(x.category) || x.category === '기타') continue;
+    const b = String(x.biz || '').replace(/\D/g, ''), n = shopKey(x.store);
+    if (b.length === 10) put('b:' + b, x.category);
+    if (n.length >= 2) put('n:' + n, x.category);
+  }
+  return m;
+}
+function recall(r, mem) {
+  const b = (r.bizNo || '').replace(/\D/g, '');
+  for (const k of [b.length === 10 && r.bizOk ? 'b:' + b : '', 'n:' + shopKey(r.store)]) {
+    const v = k && mem[k]; if (!v) continue;
+    return new Set(v).size === 1 && v.length >= (VARY_RE.test(r.store || '') ? 3 : 1) ? v[0] : '';
+  }
+  return '';
+}
+// learned: { 'store:사업자번호': 카테고리, 'item:품목키': 카테고리 }, mem: shopMemory() 결과
+function classify(r, learned = {}, mem = {}) {
   const biz = (r.bizNo || '').replace(/\D/g, '');
   let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store, r.industry_cat);
   if (!sCat && r.dine_in) [sCat, sWhy] = ['식비', '테이블·봉사료'];
@@ -76,7 +99,9 @@ function classify(r, learned = {}) {
     it.category = c; totals[c] = (totals[c] || 0) + (+it.amount || 0);
   }
   const best = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+  const known = CATEGORIES.includes(r.category) || (biz.length === 10 && learned['store:' + biz]) ? '' : recall(r, mem);   // 이 폰에서 직접 고른 값이 있으면 그쪽이 먼저
   if (CATEGORIES.includes(r.category)) r.category_src = r.category_src || '지정';
+  else if (known) { r.category = known; r.category_src = '확인한 가게'; }
   else if (best && best[1] > 0) { r.category = best[0]; r.category_src = '품목' + (sWhy ? ` (${sWhy})` : ''); }
   else if (sCat) { r.category = sCat; r.category_src = sWhy; }
   else { r.category = '기타'; r.category_src = '모름'; }
@@ -150,5 +175,5 @@ function cardKind(card, kinds = {}) {
   for (const [k, v] of Object.entries(kinds)) if (cardSame(card, cardFromKey(k))) return v;
   return /법인|기업/.test(card.name) ? '법인' : '미분류';
 }
-return { CATEGORIES, ACCOUNT_MAP, classify, itemKey, storeCategory, parseCard, cardKind, cardTail, cardHead, tailMatch, cardSame, cardKey, cardFromKey, cardMerge, cardLabel, coKey };
+return { CATEGORIES, ACCOUNT_MAP, classify, shopMemory, itemKey, storeCategory, parseCard, cardKind, cardTail, cardHead, tailMatch, cardSame, cardKey, cardFromKey, cardMerge, cardLabel, coKey };
 })();

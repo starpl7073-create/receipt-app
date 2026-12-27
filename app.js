@@ -13,7 +13,7 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 // ?reset=1 로 열면 이 폰에 남은 영수증 기록·카드 기억·보낼 목록만 지움 (로그인은 유지)
-function localReset() { for (const k of ['hist', 'dict', 'regions']) localStorage.removeItem(k); try { indexedDB.deleteDatabase('receipt'); } catch (e) {} }
+function localReset() { for (const k of ['hist', 'dict', 'regions', 'shops']) localStorage.removeItem(k); try { indexedDB.deleteDatabase('receipt'); } catch (e) {} }
 if (new URLSearchParams(location.search).get('reset') === '1') { localReset(); history.replaceState(null, '', location.pathname); }
 document.addEventListener('click', e => {
   if (e.target.id !== 'btnLocalReset') return;
@@ -517,7 +517,7 @@ function reparse(texts, base) {
   if (base.industry_cat) r.industry_cat = base.industry_cat;
   if (!r.bizNo && base.bizNo) { r.bizNo = base.bizNo; r.bizOk = base.bizOk; }
   r.store = RP.applyCorrections(r.store, dict.corrections);
-  CAT.classify(r, dict.cats || {});
+  CAT.classify(r, dict.cats || {}, shopMem(shopRows));
   r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
   return r;
 }
@@ -537,6 +537,18 @@ function mergeParts(items) {   // 고른 순서대로 이웃한 두 장씩 보�
   for (const it of items) { const m = out.length ? mergeTwo(out[out.length - 1], it) : null; if (m) out[out.length - 1] = m; else out.push(it); }
   return out;
 }
+// 우리집에서 확인된 가게 목록 (30분마다 새로 받음). 인터넷이 안 되면 같은 계정으로 지난번에 받은 것을 씀
+let shopJob = null, shopAt = 0, shopWho = null, shopRows = [];
+function loadShops() {
+  if (!SB.signedIn() || !SB.knownShops) { shopJob = null; shopRows = []; return Promise.resolve([]); }
+  if (!shopJob || shopWho !== SB.email() || Date.now() - shopAt > 30 * 60e3) {
+    shopAt = Date.now(); shopWho = SB.email();
+    shopJob = SB.knownShops().then(rows => { ls.set('shops', { who: SB.email(), rows }); return rows; }).catch(() => {
+      shopAt = 0; const s = ls.get('shops', null); return s && s.who && s.who === SB.email() ? s.rows : []; });
+  }
+  return shopJob.then(rows => (shopRows = rows));
+}
+const shopMem = rows => CAT.shopMemory(rows.map(x => ({ ...x, biz: RP.bizValid(x.biz.replace(/\D/g, '')) ? x.biz : '' })));
 async function processFile(file, cap, ocr = OCR, st = setSt, defer = false) {
   const t0 = performance.now();
   st(T('engine'), 0.02);
@@ -602,7 +614,7 @@ async function processFile(file, cap, ocr = OCR, st = setSt, defer = false) {
     await FP.loadBrands('brands.json?v=nsi1');   // 세계 체인 사전 (해외 영수증일 때만, 약 140KB)
     r = FP.parse(texts); r.store_src = r.store ? '해외' : '';
     r.store = RP.applyCorrections(r.store, dict.corrections);
-    CAT.classify(r, dict.cats || {});
+    CAT.classify(r, dict.cats || {}, shopMem(await loadShops()));
     r.card = CAT.parseCard(texts); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
     checks = FP.validate(r);
   } else {
@@ -633,11 +645,10 @@ async function processFile(file, cap, ocr = OCR, st = setSt, defer = false) {
       const sd = StoreJudge.sidoOf(texts.join('\n')); if (sd.length === 1) { const g = ls.get('regions', {}); g[sd[0]] = (g[sd[0]] || 0) + 1; ls.set('regions', g); }
     } catch (e) { console.warn('전체 판단', e); }
     try {   // 우리집에서 확인된 상호와 한두 글자만 비슷하게 다르면 맞춤 (울산간절꽃DT점 → 울산간절곶DT점). 목록은 앱을 열 때 한 번 받음
-      if (!window.KNOWN_STORES && SB.signedIn() && SB.knownStores) window.KNOWN_STORES = await SB.knownStores().catch(() => []);
-      RP.snapKnown(r, (window.KNOWN_STORES || []).concat(Object.keys(dict.known || {})));
+      RP.snapKnown(r, [...new Set((await loadShops()).map(x => x.store))].concat(Object.keys(dict.known || {})));
     } catch (e) { console.warn('확인된 상호', e); }
     r.store = RP.applyCorrections(r.store, dict.corrections);
-    CAT.classify(r, dict.cats || {});
+    CAT.classify(r, dict.cats || {}, shopMem(await loadShops()));
     r.card = CAT.parseCard(lines.map(l => l.text)); r.card.kind = CAT.cardKind(r.card, dict.cardKinds || {}); defKind(r.card);
     checks = RP.validate(r);
     // 그래도 다르면 표시 (어느 쪽이 맞는지는 PC·사람이 확인)
