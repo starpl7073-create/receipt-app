@@ -191,7 +191,8 @@ const RP = (() => {
         const dd = m2 ? m2[1].replace(/\D/g, '') : '';
         d = dd.length === 10 ? dd : '';
       }
-      if (!d && /te[l1]|전화|\d{2,4}-\d{3,4}-\d{4}/i.test(l)) {   // 이름표 없이 '1234567890 Tel:02-…' 처럼 10자리만 찍힌 경우: 체크섬이 맞을 때만
+      if (!d && !/CAT\s*(?:[1Il|]\s*[D0O])?\s*[:;.]?\s*\d{10}/i.test(l) && /te[l1]|전화|\d{2,4}-\d{3,4}-\d{4}/i.test(l)) {   // 단말기 번호(CAT ID)는 우연히 체크섬이 맞아도 사업자번호가 아님
+        // 이름표 없이 '1234567890 Tel:02-…' 처럼 10자리만 찍힌 경우: 체크섬이 맞을 때만
         const m3 = l.match(/(?<![\d\-])([1-9]\d{9})(?![\d\-])/);
         if (m3 && bizValid(m3[1])) d = m3[1];
       }
@@ -743,6 +744,8 @@ const RP = (() => {
       let p = lines[anchor].split(/(?<!\d)\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|사\s*업\s*자|대\s*표|tel|전화/i)[0].replace(/[^가-힣A-Za-z0-9()&\s]/g, ' ').trim();
       let tk = p.split(/\s+/).filter(Boolean);
       if (tk.length >= 2 && /^[가-힣]{2,3}$/.test(tk[tk.length - 1]) && !STORE_SUFFIX.test(tk[tk.length - 1]) && !(KCH && KCH.has(knorm(tk[tk.length - 1])))) tk.pop();   // 끝의 사람 이름
+      const gl = KCH && tk.length === 1 && tk[0].match(/^([가-힣]{2,6}점)([가-힣]{3,})$/);   // 붙어 읽힌 '온산점기아오토큐' → 지점 + 체인 이름
+      if (gl && KCH.has(knorm(gl[2]))) tk = [gl[1], gl[2]];
       if (tk.length >= 2 && /^[가-힣]{2,8}점$/.test(tk[0]) && !/점$/.test(tk[tk.length - 1])) tk = tk.slice(1).concat(tk[0]);
       p = tk.join(' ');
       if (p && !BAD_STORE.test(p) && !ADDR_LINE.test(p) && storeScore(p, 1)[0] >= 3) add(cleanStore(p), 5, '사업자줄');
