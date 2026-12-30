@@ -338,7 +338,7 @@ const RP = (() => {
       const bar = lines[i + 1], cut = toks.length && toks[toks.length - 1].value < 0 && bar != null && /^\W{0,2}\d{8,14}(?!\d)/.test(bar) && numbers(bar).some(n => n.comma && n.value > 0);
       if (cut || !toks.length || (toks.length === 1 && !toks[0].comma && toks[0].value < 100)) {
         const nx = lines[i + 1];
-        if (nx != null && !hasLetters(nx) && !used.has(i + 1)) { toks = numbers(nx).filter(n => !(n.len >= 8 && !n.comma)); name = l; i++; }
+        if (nx != null && !hasLetters(nx) && !used.has(i + 1) && !/^\D*(?:(?:20\d{2}|\d{2})\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}(?!\d)|20\d{6}(?!\d)|\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\D*$)/.test(nx)) { /* 다음 줄이 날짜·시각이면 금액이 아님 */ toks = numbers(nx).filter(n => !(n.len >= 8 && !n.comma)); name = l; i++; }
       }
       i++;
       if (!toks.length) continue;
