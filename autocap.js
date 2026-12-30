@@ -176,7 +176,10 @@ const AutoCap = (() => {
     const ang = (p, r) => { let a = Math.atan2((r[1] - p[1]) * h, (r[0] - p[0]) * w) * 180 / Math.PI; a = Math.abs(a) % 180; return Math.min(a, 180 - a); };
     const horiz = (top + bot) <= (lef + rig) ? [[quad[0], quad[1]], [quad[3], quad[2]]] : [[quad[0], quad[3]], [quad[1], quad[2]]];
     const tilt = Math.max(ang(...horiz[0]), ang(...horiz[1]));
+    // 비뚤어진 정도: 가로·세로 중 가까운 쪽에서 벗어난 각도. 가로로 넓은 전표나 옆으로 누운 영수증도 반듯하면 0 (누운 사진은 읽을 때 세움)
+    const off = Math.max(...horiz.map(z => { const v = ang(...z); return Math.min(v, 90 - v); }));
     return {
+      off,
       mask, mw: w, mh: h, quad, frac: n / (w * h), rect: qa ? Math.min(1, n / qa) : 0,
       box: [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h],
       touch: { t: y0 <= 1, b: y1 >= h - 2, l: x0 <= 1, r: x1 >= w - 2 },
@@ -517,14 +520,21 @@ const AutoCap = (() => {
   }  // 사진 한 장 검사 (사진첩 사진·찍은 사진 공통)
   function analyze(src) {
     const W = src.width || src.videoWidth || src.naturalWidth, H = src.height || src.videoHeight || src.naturalHeight;
-    const paper = findPaper(grayOf(src, 0, 0, W, H, 200, true), grayOf(src, 0, 0, W, H, 320, true));
+    const G2 = grayOf(src, 0, 0, W, H, 320, true), paper = findPaper(grayOf(src, 0, 0, W, H, 200, true), G2), text = paper ? textRate(G2, paper) : 0;
     let sx = 0, sy = 0, sw = W, sh = H;
     if (paper && paper.frac > 0.08) { sx = paper.box[0] * W; sy = paper.box[1] * H; sw = (paper.box[2] - paper.box[0]) * W; sh = (paper.box[3] - paper.box[1]) * H; }
     // 초점은 종이 부분을 고정 크기(긴 변 700 이하)로 보고 잰다
     const k = Math.min(1, 700 / Math.max(sw, sh));
     const s = sharpness(grayOf(src, sx, sy, sw, sh, Math.max(sw, sh) * k));
     const ink = edgeInk(grayOf(src, 0, 0, W, H, 700), paper && paper.frac < 0.97 ? paper : null);
-    return { paper, ...s, ink, W, H };
+    return { paper, ...s, ink, W, H, text };
+  }
+  // 종이 안쪽(가장자리 8% 빼고)에서 글자 획이 차지하는 비율. 빈 종이·상자를 영수증으로 알고 찍지 않게
+  function textRate(G, paper) {
+    const { w, h } = G, t = textMap(G).t, c = [0, 1].map(k => paper.quad.reduce((s, p) => s + p[k], 0) / 4);
+    const q = paper.quad.map(p => [(c[0] + (p[0] - c[0]) * 0.84) * w, (c[1] + (p[1] - c[1]) * 0.84) * h]); let n = 0, on = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inQuad(q, x + .5, y + .5)) { n++; on += t[y * w + x]; }
+    return n ? on / n : 0;
   }
   // 사진첩 사진 경고 (인식 결과·통과 여부는 바꾸지 않고 경고만).
   // 잘림은 배경 무늬(나뭇결·격자 매트)에 잘 속아서, 상호나 합계를 못 찾았을 때만 같이 본다 (실제 영수증 69장으로 확인)
@@ -538,13 +548,15 @@ const AutoCap = (() => {
   // ===== 카메라 화면 =====
   const TX = {
     ko: { none: '영수증을 화면 안에 놓아 주세요', cut: '네 모서리가 다 보이게 조금 멀리서', small: '조금 더 가까이', dark: '너무 어두워요 — 밝은 곳에서', glare: '빛 반사가 있어요 — 각도를 조금 바꿔 주세요',
-      tilt: '폰을 영수증과 나란히 들어 주세요', move: '잠깐 멈춰 주세요', blur: '초점 맞추는 중…', hold: '그대로 계세요…', long: '긴 영수증이면 조금 멀리서 전체가 들어오게 — 안 되면 수동 찍기를 눌러 주세요',
-      res: '글자가 작아요 — 조금 더 가까이', hint: '잘 안 되면 아래 수동 찍기를 눌러 주세요',
+      tilt: '폰을 영수증과 나란히 들어 주세요', move: '잠깐 멈춰 주세요', blur: '초점 맞추는 중…', hold: '그대로 계세요…', long: '긴 영수증이면 조금 멀리서 전체가 들어오게 — 안 되면 긴 영수증 이어 찍기를 눌러 주세요',
+      res: '글자가 작아요 — 조금 더 가까이', split: '긴 영수증이에요 — 위와 아래를 조금 겹치게 나눠 찍어야 해요. 긴 영수증 이어 찍기를 눌러 주세요', notext: '글자가 안 보여요 — 영수증 앞면을 비춰 주세요', hint: '잘 안 되면 아래 수동 찍기를 눌러 주세요',
+      secTop: '영수증 맨 위가 보이게 맞춰 주세요', secSide: '영수증 좌우가 다 보이게 맞춰 주세요', secDown: '아래로 천천히 내려 주세요', secLost: '조금 위로 — 앞에 찍은 부분과 겹치게', secStart: '긴 영수증 이어 찍기', secDone: '여기까지 저장', secN: n => `${n}장 찍음`, again: '흔들렸어요 — 다시 찍을게요', giveup: '자동으로 찍기 어려워요 — 수동 찍기를 눌러 주세요',
       shot: '찍었어요', shutter: '수동 찍기', close: '닫기', basic: '폰 기본 카메라', settings: '자동 촬영 기준', loose: '느슨하게', normal: '보통', strict: '꼼꼼하게',
       auto: '글자가 읽힐 만큼 맞으면 자동으로 찍기', noCam: '카메라를 열 수 없어요. 아래 "폰 기본 카메라"로 찍어 주세요.' },
     en: { none: 'Place the receipt in the frame', cut: 'Move back so all four corners show', small: 'Move a little closer', dark: 'Too dark — find more light', glare: 'Glare — tilt the phone slightly',
       tilt: 'Hold the phone parallel to the receipt', move: 'Hold still', blur: 'Focusing…', hold: 'Hold it there…', long: 'Long receipt: step back to fit it all, or tap Manual',
-      res: 'Text too small — move closer', hint: 'Having trouble? Tap Manual below',
+      res: 'Text too small — move closer', split: 'Long receipt — tap Long receipt to take it in parts', notext: 'No text found — show the printed side', hint: 'Having trouble? Tap Manual below',
+      secTop: 'Show the top of the receipt', secSide: 'Show both sides of the receipt', secDown: 'Move down slowly', secLost: 'Move up a little to overlap the last shot', secStart: 'Long receipt', secDone: 'Finish here', secN: n => `${n} taken`, again: 'Blurry — retaking', giveup: 'Auto-capture is struggling — tap Manual',
       shot: 'Captured', shutter: 'Manual', close: 'Close', basic: 'Phone camera', settings: 'Auto-capture strictness', loose: 'Relaxed', normal: 'Normal', strict: 'Strict',
       auto: 'Shoot automatically when text is readable', noCam: 'Cannot open the camera. Use "Phone camera" below.' },
   };
@@ -564,23 +576,106 @@ const AutoCap = (() => {
     // 실제 사진 해상도에서 영수증 폭(짧은 변)이 충분한지: 글자가 너무 작으면 못 읽음
     const pw = (p.box[2] - p.box[0]) * (a.W || 0), ph = (p.box[3] - p.box[1]) * (a.H || 0);
     // 카메라 화질이 낮은 폰은 기준을 화면 짧은 변의 75%까지 낮춤 (아예 못 찍는 일 없게)
-    if (a.W && Math.min(pw, ph) < Math.min(P.minPx, 0.75 * Math.min(a.W, a.H))) return [false, 'res', long];
+    // 가로가 조금 더 긴 전표(1.6배 미만)는 긴 쪽이 글자 줄 방향이므로 그 길이로 봄
+    const line = pw > ph && pw < ph * 1.6 ? pw : Math.min(pw, ph);
+    if (a.W && line < Math.min(P.minPx, 0.75 * Math.min(a.W, a.H))) return [false, fill > 0.85 && p.aspect > 2.4 ? 'split' : 'res', long];   // 이미 화면에 꽉 찼으면 '더 가까이'는 할 수 없는 안내
     if (p.bright < 90) return [false, 'dark', long];
     if (p.glare > (P.glare ?? 0.35)) return [false, 'glare', long];
-    if (corners && (p.tilt > P.tilt || p.keystone < P.keystone)) return [false, 'tilt', long];
+    if (corners && ((p.off ?? p.tilt) > P.tilt || p.keystone < P.keystone)) return [false, 'tilt', long];
     if (prev && prev.paper) {
       const mv = p.quad.reduce((s, q, i) => s + Math.hypot(q[0] - prev.paper.quad[i][0], q[1] - prev.paper.quad[i][1]), 0) / 4;
       if (mv > P.motion) return [false, 'move', long];
     }
     if (a.sharp < P.sharp || a.edge < 12) return [false, 'blur', long];
+    if (a.text != null && a.text < 0.004) return [false, 'notext', long];
     return [true, 'hold', long];
   }
+  // ===== 긴 영수증 이어 찍기: 위에서 아래로 조금씩 겹치게 저절로 찍는다. 글자는 merge.js 가 겹친 줄을 찾아 잇는다 =====
+  // 한 토막 판정: 위아래는 화면 밖이어도 되고 좌우는 다 보여야 함. 첫 토막은 영수증 맨 위가 보여야 함
+  function judgeSec(a, P, prev, first) {
+    const p = a.paper;
+    if (!p || p.frac < 0.05 || p.rect < 0.6) return [false, 'none'];
+    if (p.touch.l || p.touch.r || !p.quad.every(([x]) => x > P.margin && x < 1 - P.margin)) return [false, 'secSide'];
+    if (first && (p.touch.t || p.quad.some(([, y]) => y < P.margin))) return [false, 'secTop'];
+    if (first && p.box[3] - p.box[1] < P.fill) return [false, 'small'];
+    if (a.W && (p.box[2] - p.box[0]) * a.W < Math.min(P.minPx, 0.75 * Math.min(a.W, a.H))) return [false, 'res'];
+    if (p.bright < 90) return [false, 'dark'];
+    if (p.glare > (P.glare ?? 0.35)) return [false, 'glare'];
+    // 옆선이 곧게 서 있는지 (위아래가 잘려 있어 네 모서리 기울기는 쓰지 않음)
+    const q = p.quad.map(([x, y]) => [x * a.W, y * a.H]), lean = (u, v) => Math.abs(Math.atan2(v[0] - u[0], v[1] - u[1])) * 180 / Math.PI;
+    if (Math.max(lean(q[0], q[3]), lean(q[1], q[2])) > P.tilt) return [false, 'tilt'];
+    if (prev && prev.paper && Math.hypot(...[0, 1].map(k => p.quad.reduce((s, c, i) => s + Math.abs(c[k] - prev.paper.quad[i][k]), 0) / 4)) > P.motion) return [false, 'move'];
+    if (a.sharp < P.sharp || a.edge < 12) return [false, 'blur'];
+    if (a.text != null && a.text < 0.004) return [false, 'notext'];
+    return [true, 'hold'];
+  }
+  const secEnd = (a, P) => !!a.paper && !a.paper.touch.b && a.paper.quad.every(([, y]) => y < 1 - P.margin);   // 영수증 맨 아래가 보임
+  // 종이 부분을 폭 144칸으로 편 뒤 줄무늬만 남긴 그림 (겹친 곳 찾기용)
+  function stripOf(src, paper) {
+    const W = src.width || src.videoWidth, H = src.height || src.videoHeight, G = grayOf(src, 0, 0, W, H, 960), { w, h } = G, q = paper.quad, N = 144;
+    // 가운데 선을 따라 내려가며 그 선에 직각으로 읽음. 위아래가 화면 밖으로 잘린 채 조금 기울어도 글줄이 나란해짐
+    const pt = i => [q[i][0] * w, q[i][1] * h], mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], T = mid(pt(0), pt(1)), D = mid(pt(3), pt(2)), tall = Math.hypot(D[0] - T[0], D[1] - T[1]) || 1;
+    const ex = (D[1] - T[1]) / tall, ey = -(D[0] - T[0]) / tall, across = (a, b) => (b[0] - a[0]) * ex + (b[1] - a[1]) * ey, w0 = across(pt(0), pt(1)), w1 = across(pt(3), pt(2));
+    const M = Math.max(8, Math.round(N * tall / Math.max(1, (w0 + w1) / 2))), o = new Float32Array(N * M), g = G.g;
+    for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+      const v = (y + .5) / M, u = ((x + .5) / N - .5) * 0.92 * (w0 * (1 - v) + w1 * v), at = k => T[k] * (1 - v) + D[k] * v + u * (k ? ey : ex);
+      const X = Math.min(w - 1.001, Math.max(0, at(0) - .5)), Y = Math.min(h - 1.001, Math.max(0, at(1) - .5)), i = X | 0, j = Y | 0, a = X - i, b = Y - j, k = j * w + i;
+      o[y * N + x] = (g[k] * (1 - a) + g[k + 1] * a) * (1 - b) + (g[k + w] * (1 - a) + g[k + w + 1] * a) * b;
+    }
+    // 가는 획이 반 칸 어긋나도 맞도록 살짝 뭉갬
+    for (const [st, hz] of [[1, 1], [N, 0]]) { const c = o.slice(); for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) { const i = y * N + x, l = hz ? x > 0 : y > 0, r = hz ? x < N - 1 : y < M - 1; o[i] = (c[l ? i - st : i] + 2 * c[i] + c[r ? i + st : i]) / 4; } }
+    // 넓은 명암 차이(그림자)는 빼고 글자 무늬만
+    const f = new Float32Array(N * M), R = 8;
+    for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) { let s = 0, n = 0; for (let v = Math.max(0, y - R); v <= Math.min(M - 1, y + R); v += 2) for (let u = Math.max(0, x - R); u <= Math.min(N - 1, x + R); u += 2) { s += o[v * N + u]; n++; } f[y * N + x] = o[y * N + x] - s / n; }
+    // 줄 간격·칸 위치처럼 어느 줄이나 똑같은 무늬는 빼고, 글자마다 다른 무늬만 남김
+    for (let y = 0; y < M; y++) { let s = 0; for (let x = 0; x < N; x++) s += f[y * N + x]; for (let x = 0; x < N; x++) f[y * N + x] -= s / N; }
+    for (let x = 0; x < N; x++) { let s = 0; for (let y = 0; y < M; y++) s += f[y * N + x]; for (let y = 0; y < M; y++) f[y * N + x] -= s / M; }
+    return { d: f, w: N, h: M };
+  }
+  // 앞 토막 a 의 아래쪽과 지금 화면 b 의 위쪽이 겹치는 비율(지금 화면 높이 기준). 못 찾으면 null
+  // 24줄씩 끊어 위아래 3줄까지 어긋남을 봐주고 맞춰, 거리가 조금 달라져도 찾게 함
+  function overlapOf(a, b) {
+    const N = a.w, B = 24, J = 3; let best = [0, 0], second = 0; const all = [];
+    const ncc = (ya, yb) => { let s = 0, p = 0, q = 0; for (let y = 0; y < B; y++) for (let x = y & 1; x < N; x += 2) { const u = a.d[(ya + y) * N + x], v = b.d[(yb + y) * N + x]; s += u * v; p += u * u; q += v * v; } return p && q ? s / Math.sqrt(p * q) : 0; };
+    const at = len => {
+      let s = 0, n = 0;
+      for (let y = 0; y + B <= len; y += B) { let m = -1; for (let j = -J; j <= J; j++) { const ya = a.h - len + y + j; if (ya >= 0 && ya + B <= a.h) m = Math.max(m, ncc(ya, y)); } s += m; n++; }
+      return [s / n, len];
+    };
+    for (let len = B * 2; len <= Math.min(a.h, b.h); len += 2) all.push(at(len));
+    for (const c of all) if (c[0] > best[0]) best = c;
+    for (const c of all) if (Math.abs(c[1] - best[1]) > 10 && c[0] > second) second = c[0];
+    return best[0] >= 0.45 && best[0] - second >= 0.08 ? best[1] / b.h : null;
+  }
+  // 다음 토막을 찍어도 되는 자리인지 → [되는지, 안내 코드]
+  function secPlace(ov, end) {
+    if (ov == null) return [false, 'secLost'];
+    if (!end && ov > 0.5) return [false, 'secDown'];   // 맨 아래가 보이면 더 내려갈 곳이 없으니 많이 겹쳐도 찍음
+    return ov < 0.2 ? [false, 'secLost'] : [true, 'hold'];
+  }
+  // 괜찮은 상태가 이어진 시간 재기. 판정이 한 장면만 튀면(테두리·초점 떨림) 처음부터 다시 세지 않음. 움직임·잘림·글자 없음은 바로 다시 셈
+  // 화면 분석이 끊긴 시간은 세지 않고, 처음 자리에서 조금씩 밀려난 거리도 모아서 봄 (paper·motion 을 줄 때)
+  function holdStep(s, ok, code, now, paper, motion) {
+    const gap = s.at ? now - s.at : 0, usual = s.gap || gap; s.at = now;
+    if (gap > Math.max(600, 2.5 * usual)) s.okSince = 0; else if (gap) s.gap = usual * 0.8 + gap * 0.2;
+    const far = s.okSince && paper && s.from && motion ? paper.quad.reduce((d, q, i) => d + Math.hypot(q[0] - s.from[i][0], q[1] - s.from[i][1]), 0) / 4 : null;
+    if (ok && far != null && far > motion * 1.8) s.okSince = 0;
+    if (ok) { if (!s.okSince) { s.okSince = now; s.from = paper ? paper.quad : null; } s.miss = 0; return; }
+    s.miss = (s.miss || 0) + 1;
+    // 한 장면이 흐려지면 테두리도 튀어 '움직임'이 두 번(튈 때·돌아올 때) 나옴. 바로 처음 자리로 돌아왔으면 이어서 셈
+    const back = code === 'move' && far != null, most = back && far <= motion ? 2 : 1;
+    if (s.miss > most || !back && !['blur', 'tilt', 'small', 'res', 'glare', 'dark'].includes(code)) s.okSince = 0;
+  }
+  // 찍는 순간 검사에 떨어진 횟수. 3번 잇달아 떨어지면 5초 쉬면서 수동 찍기를 알려 줌
+  const RETRY = 3, REST = 5000;
+  function retryStep(s, now) { s.retry = (s.retry || 0) + 1; s.fail = (s.fail || 0) + 1; s.again = now; s.okSince = 0; s.miss = 0; s.at = 0; if (s.fail >= RETRY) { s.fail = 0; s.rest = now + REST; } }
   // 늦게 나온 사진(p)이 누른 순간 화면(f)보다 못하지 않은지: 더 흐리거나, 영수증이 사라지거나, 더 잘렸으면 안 씀
   function photoOk(p, f) {
     if (!f) return true;
     if (p.sharp < f.sharp - 0.03) return false;
     if (!f.paper) return true;
     if (!p.paper || p.paper.frac < 0.6 * f.paper.frac) return false;
+    if (p.paper.glare > 0.25 && p.paper.glare > f.paper.glare + 0.10 || p.paper.bright < Math.min(90, f.paper.bright - 5)) return false;   // 사진에만 빛이 번지거나 어두워짐
     const n = x => Object.values(x.paper.touch).filter(Boolean).length;
     return n(p) <= n(f);
   }
@@ -602,6 +697,7 @@ const AutoCap = (() => {
 #ac .set{position:absolute;left:12px;right:12px;bottom:12px;background:#111e;border-radius:14px;padding:12px;font-size:14px}
 #ac .set .seg{display:flex;gap:6px;margin:8px 0}#ac .set .seg button{flex:1;min-height:38px;background:#ffffff14;color:#fff;border:1px solid #ffffff44;border-radius:10px}
 #ac .set .seg button.on{background:#00463c;border-color:#7fdc9f;font-weight:700}#ac .set label{display:flex;gap:8px;align-items:center;margin-top:6px}
+#ac .sec{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;min-height:44px;background:#000a;color:#fff;border:1px solid #ffffff66;border-radius:22px;padding:0 18px;font-size:15px;font-weight:700}#ac .sec.on{background:#00463c;border-color:#7fdc9f}#ac .sec.nudge{border-color:#ffcf5a;color:#ffcf5a}
 #ac .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}`;
     document.head.appendChild(s);
   }
@@ -616,7 +712,7 @@ const AutoCap = (() => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
     css(); close();
     const root = document.createElement('div'); root.id = 'ac';
-    root.innerHTML = `<div class="vw"><video playsinline muted autoplay></video><canvas class="ov"></canvas><div class="msg">${tx('none')}</div><div class="set" hidden></div><div class="flash"></div></div>
+    root.innerHTML = `<div class="vw"><video playsinline muted autoplay></video><canvas class="ov"></canvas><div class="msg">${tx('none')}</div><button type="button" class="sec">${tx('secStart')}</button><div class="set" hidden></div><div class="flash"></div></div>
       <div class="bot"><button type="button" class="x">${tx('close')}</button><button type="button" class="sh" aria-label="${tx('shutter')}">${tx('shutter').replace(' ', '<br>')}</button>
       <span style="display:flex;gap:6px"><button type="button" class="gear" aria-label="${tx('settings')}">⚙︎</button><label class="basic">${tx('basic')}</label></span></div>`;
     document.body.appendChild(root);
@@ -629,6 +725,14 @@ const AutoCap = (() => {
     setBox.addEventListener('change', e => { const p = prefs(); if (e.target.id === 'acAuto') p.auto = e.target.checked; savePrefs(p); state.t0 = performance.now(); });
     const state = { prev: null, okSince: 0, t0: performance.now(), busy: false, last: 0, timer: 0 };
     ui = { root, stream: null, state };
+    const secBtn = $q('.sec'); let sec = null;   // 이어 찍기: { files, strip }
+    const finish = info => { const files = sec.files; close(); onShot(files.length > 1 ? files : files[0], { ...info, long: files.length }); };
+    secBtn.addEventListener('click', () => {
+      if (state.busy) return;
+      if (sec && sec.files.length) return finish(sec.info);
+      sec = sec ? null : { files: [], strip: null, info: null }; state.okSince = 0; state.t0 = performance.now();
+      secBtn.classList.toggle('on', !!sec); secBtn.classList.remove('nudge');
+    });
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
@@ -646,14 +750,31 @@ const AutoCap = (() => {
 
     async function shoot(how) {
       if (state.busy || !ui) return; state.busy = true;
-      const fl = $q('.flash'); fl.style.opacity = 0.7; setTimeout(() => fl.style.opacity = 0, 120);
+      const flash = () => { const fl = $q('.flash'); fl.style.opacity = 0.7; setTimeout(() => fl.style.opacity = 0, 120); };
+      if (how !== 'auto') flash();
       try {
         // 누른 순간의 화면을 먼저 잡아 둠. 사진 기능은 몇 초 늦게 찍히기도 해서, 그사이 폰이 움직였으면 이 화면을 씀
         const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
         c.getContext('2d').drawImage(video, 0, 0);
         const t1 = performance.now();
         let blob = null, a = null, used = 'frame', lag = 0;
-        try { a = analyze(c); } catch (e) { a = state.lastA; }
+        try { a = analyze(c); } catch (e) { if (how === 'auto') throw e; a = state.lastA; }   // 저절로 찍을 때는 검사 못 한 화면을 쓰지 않음
+        // 잇달아 두 장면을 더 보고 가장 선명한 것을 씀 (영수증이 사라지거나 더 잘린 장면은 안 씀)
+        const P = PRESETS[prefs().preset] || PRESETS.normal, sharpest = a ? a.sharp : 0; let picked = 0;
+        const c2 = document.createElement('canvas'); c2.width = c.width; c2.height = c.height;
+        for (let i = 1; i <= 2 && a; i++) {
+          await new Promise(r => setTimeout(r, 70));
+          if (!ui || ui.root !== root) return;   // 그사이 닫음
+          c2.getContext('2d').drawImage(video, 0, 0); let b; try { b = analyze(c2); } catch (e) { break; }
+          if (b.sharp > a.sharp + 0.01 && photoOk(b, a) && (how === 'auto' ? (sec ? judgeSec(b, P, null, !sec.files.length) : judge(b, P, null))[0] : true)) { c.getContext('2d').drawImage(c2, 0, 0); a = b; picked = i; }
+        }
+        c2.width = c2.height = 0;
+        if (how === 'auto') {   // 찍는 순간의 화면을 한 번 더 판정: 그사이 흔들리거나 벗어났으면 찍지 않고 계속 봄
+          const re = sec ? judgeSec(a, P, state.lastA, !sec.files.length) : judge(a, P, state.lastA);
+          if (!setBox.hidden) { state.okSince = 0; state.at = 0; state.busy = false; return; }   // 그사이 설정창을 엶
+          if (!re[0]) { retryStep(state, performance.now()); state.busy = false; state.why = state.why || {}; state.why['re_' + re[1]] = (state.why['re_' + re[1]] || 0) + 1; return; }
+          flash();
+        }
         // 안드로이드 크롬: 사진 기능으로 원래 화질 사진 (안 되면 동영상 한 장면)
         try {
           if (typeof ImageCapture !== 'undefined') {
@@ -665,13 +786,25 @@ const AutoCap = (() => {
           }
         } catch (e) { blob = null; }
         if (!blob) blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.95));
+        if (!blob) throw new Error('사진을 만들지 못함');   // 빈 파일을 넘기지 않음
         const info = { mode: how, shot: used, lag, preset: prefs().preset, w: video.videoWidth, h: video.videoHeight,
           sharp: a ? +a.sharp.toFixed(3) : null, tilt: a && a.paper ? +a.paper.tilt.toFixed(1) : null, waited_ms: Math.round(performance.now() - state.t0),
-          last: state.code || '', why: state.why || {} };   // why: 기다리는 동안 어떤 이유로 안 찍혔는지 횟수 (기준 조정용)
-        const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
+          last: state.code || '', why: state.why || {}, picked, gain: a ? +(a.sharp - sharpest).toFixed(3) : 0, retry: state.retry || 0 };   // why: 기다리는 동안 어떤 이유로 안 찍혔는지 횟수 (기준 조정용)
+        const file = new File([blob], sec ? `camera${sec.files.length + 1}.jpg` : 'camera.jpg', { type: 'image/jpeg' });
+        if (!ui || ui.root !== root) return;
+        if (sec) {   // 이어 찍기: 맨 아래가 보이거나 6장이면 저절로 끝냄
+          let fa = null; try { fa = analyze(c); } catch (e) {}
+          const end = !!fa && secEnd(fa, P);
+          if (how === 'auto' && end && sec.swap) sec.files.pop(); else sec.before = sec.strip;
+          sec.files.push(file); sec.info = info; sec.end = end; if (fa && fa.paper) sec.strip = stripOf(c, fa.paper);
+          c.width = c.height = 0;
+          if (how === 'auto' && end || sec.files.length >= 6) return finish(info);
+          secBtn.textContent = tx('secN', sec.files.length) + ' · ' + tx('secDone');
+          state.okSince = 0; state.at = 0; state.prev = null; state.t0 = performance.now(); state.busy = false; return;
+        }
         close();
         onShot(file, info);
-      } catch (e) { console.warn('촬영 실패', e); state.busy = false; }
+      } catch (e) { console.warn('촬영 실패', e); retryStep(state, performance.now()); state.busy = false; }
     }
     sh.addEventListener('click', () => shoot('manual'));
 
@@ -683,7 +816,16 @@ const AutoCap = (() => {
       state.last = now;
       const P = PRESETS[prefs().preset] || PRESETS.loose, pf = prefs();
       let a; try { a = analyze(video); } catch (e) { return; }
-      const [ok, code, long] = judge(a, P, state.prev);
+      let [ok, code, long] = sec ? judgeSec(a, P, state.prev, !sec.files.length) : judge(a, P, state.prev);
+      if (sec) {
+        long = false;
+        if (ok && sec.files.length && sec.strip) { try {
+          const end = secEnd(a, P), st = stripOf(video, a.paper), ov = overlapOf(sec.strip, st);
+          [ok, code] = sec.end && end && ov > 0.9 ? [false, 'secDone'] : secPlace(ov, end);   // 맨 아래를 이미 손으로 찍었으면 같은 곳을 또 찍지 않음
+          sec.swap = ok && end && ov > 0.5 && !!sec.before && (overlapOf(sec.before, st) || 0) >= 0.2;   // 앞 장과 거의 같은 마지막 장: 그 앞 장과도 이어지면 앞 장을 대신함
+        } catch (e) { ok = false; code = 'secDown'; } }
+        secBtn.classList.toggle('nudge', code === 'secDone');
+      }
       state.prev = a; state.lastA = a; state.code = code;
       if (!ok) { state.why = state.why || {}; state.why[code] = (state.why[code] || 0) + 1; }
       // 테두리 그리기 (화면에 맞춘 동영상 위치 계산)
@@ -695,12 +837,16 @@ const AutoCap = (() => {
         cx.lineWidth = 4; cx.strokeStyle = ok ? '#7fdc9f' : '#ffcf5a'; cx.fillStyle = ok ? '#7fdc9f33' : '#ffcf5a1a'; cx.fill(); cx.stroke();
       }
       sh.classList.toggle('ok', ok);
-      if (ok) { if (!state.okSince) state.okSince = now; } else state.okSince = 0;
+      holdStep(state, ok, code, now, a.paper, P.motion);
+      const resting = now < (state.rest || 0);
+      if (!setBox.hidden || resting) state.okSince = 0;   // 설정창이 열렸거나 쉬는 동안은 세지 않음 (닫자마자 찍히지 않게)
+      sh.style.setProperty('background', ok && pf.auto && state.okSince ? `conic-gradient(#7fdc9f ${Math.min(100, Math.round((now - state.okSince) / P.hold * 100))}%, #fff 0)` : '#fff', 'important');   // 언제 찍히는지 진행 표시
+      if (!sec) secBtn.classList.toggle('nudge', !ok && (code === 'split' || code === 'long') && now - state.t0 > 1500);
       const waited = (now - state.t0) / 1000;
-      const nudge = !ok && waited >= pf.hintSec;   // 오래 안 맞으면 수동 찍기 버튼을 알려 줌 (저절로 찍지는 않음)
+      const nudge = resting || !ok && waited >= pf.hintSec;   // 오래 안 맞으면 수동 찍기 버튼을 알려 줌 (저절로 찍지는 않음)
       sh.classList.toggle('nudge', nudge);
-      msg.textContent = tx(code) + (long && code !== 'long' ? ' · ' + tx('long') : '') + (nudge && code !== 'long' ? ' · ' + tx('hint') : '');
-      if (pf.auto && ok && now - state.okSince >= P.hold) return shoot('auto');
+      msg.textContent = resting ? tx('giveup') : state.again && now - state.again < 900 ? tx('again') : tx(code) + (long && code !== 'long' ? ' · ' + tx('long') : '') + (nudge && code !== 'long' ? ' · ' + tx('hint') : '');
+      if (pf.auto && ok && state.okSince && now - state.okSince >= P.hold) return shoot('auto');
     }
     state.timer = setTimeout(loop, 300);
     return true;
@@ -712,6 +858,6 @@ const AutoCap = (() => {
     ui.root.remove(); ui = null;
   }
 
-  return { open, close, photoOk, zoomBox, textQuad, paperAround, grayOf, analyze, findPaper, sharpness, judge, libraryWarnings, PRESETS, prefs, savePrefs };
+  return { open, close, photoOk, zoomBox, textQuad, paperAround, grayOf, analyze, findPaper, sharpness, judge, judgeSec, secEnd, stripOf, overlapOf, secPlace, holdStep, libraryWarnings, PRESETS, prefs, savePrefs };
 })();
 if (typeof module !== 'undefined') module.exports = AutoCap;

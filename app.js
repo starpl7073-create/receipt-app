@@ -571,9 +571,9 @@ async function processFile(file, cap, ocr = OCR, st = setSt, defer = false) {
     } catch (e) { console.warn('원근 펴기', e); }
   if (cap) cap.flatten = flat;
   let canvas = PhotoFix.fix(base).canvas;
-  // 사진첩 사진: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
+  // 사진첩·자동·수동·기본 카메라 모두: 흐림·잘림 검사 (경고만, 인식·통과 판정은 그대로)
   let photoA = null;
-  if (cap && cap.mode === 'library') { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
+  if (cap) { try { photoA = AutoCap.analyze(bmp); cap.sharp = +photoA.sharp.toFixed(3); } catch (e) { console.warn('사진 검사', e); } }
   st(T('finding'), 0.1);
   let boxes = await ocr.read(canvas, (i, n) => st(T('reading', i, n), 0.1 + 0.5 * i / n), model);
   // 글자가 어느 정도 보이면 바로 사진을 올리기 시작. 거의 안 보이면 저장이 정해진 뒤에 올림 (못 쓰는 사진을 서버에 남기지 않게)
@@ -868,7 +868,7 @@ async function runFiles(files, cap) {
     if (n > 1) { const all = mergeParts(res.filter(Boolean)); for (const x of all) done.push(await keepItem(x)); joined = res.filter(Boolean).length - all.length; }
     else if (rt) { if (res[0]) done.push(await replaceWith(rt, res[0])); }
     else for (const x of res) if (x) done.push(x);
-    if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n) + (joined ? ` · 나눠 찍은 영수증 ${joined}장은 앞 사진에 이어 붙였어요` : ''), 1); }
+    if (n > 1) { batchTag = ''; setSt(T('batchAll', done.length, n) + (joined ? ` · 나눠 찍은 영수증 ${joined}장은 앞 사진에 이어 붙였어요` : '') + (cap && cap.long > 1 && done.length > 1 ? ' · 긴 영수증이 다 이어지지 않아 나뉘어 저장됐어요. 겹치게 다시 찍어 주세요' : ''), 1); }
     if (files.length > 1) drawBatchKinds(done);
   } finally { batchTag = ''; $('cam').disabled = $('lib').disabled = $('btnCam').disabled = false; $('cam').value = $('lib').value = ''; }
 }
@@ -878,7 +878,7 @@ $('lib').addEventListener('change', e => e.target.files.length && runFiles([...e
 $('btnCam').addEventListener('click', async () => {
   if ($('cam').disabled) return;
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return $('cam').click();   // 누른 순간에 바로 열어야 아이폰에서 동작
-  AutoCap.open((file, info) => runFiles([file], info), $('cam'));
+  AutoCap.open((file, info) => runFiles([].concat(file), info), $('cam'));
 });
 
 // ===== 설정 창 =====

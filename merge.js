@@ -14,8 +14,8 @@ const Merge = (() => {
   // 겹친 부분을 찾으면 아랫부분 사진에서 이어 붙일 첫 줄 번호, 못 찾으면 -1
   // 조건: 낱말이 있는 줄 3개 이상이 같은 순서로 겹치고(윗사진 끝 ↔ 아랫사진 처음), 그 낱말들이 영수증마다 흔한 머리말만은 아님
   function cut(aTexts, bTexts) {
-    const A = aTexts.map((t, i) => [label(t), i]).filter(x => x[0].length >= 2).slice(-30);
-    const B = bTexts.map((t, i) => [label(t), i]).filter(x => x[0].length >= 2).slice(0, 30);
+    const A = aTexts.map((t, i) => [label(t), i]).filter(x => x[0].length >= 2).slice(-60);   // 많이 겹쳐 찍어도 찾게 60줄까지
+    const B = bTexts.map((t, i) => [label(t), i]).filter(x => x[0].length >= 2).slice(0, 60);
     let best = null;
     for (let sa = 0; sa <= 2; sa++)   // 윗사진 맨 끝 1~2줄은 잘려서 읽혔을 수 있음
       for (let sb = 0; sb <= 2; sb++) {   // 아랫사진 맨 위 1~2줄도
