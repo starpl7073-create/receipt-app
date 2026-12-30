@@ -95,6 +95,12 @@ const RP = (() => {
     s = s.replace(/(?<![\d:.,\-])(\d{1,3}):(\d{3})(?=\s*(?:원|$))/g, '$1,$2');   // 34:000 -> 34,000 (쉼표를 쌍점으로 읽음. 시각은 뒤가 두 자리)
     return s;
   }
+  // 식당 계산서: 품목마다 부가세를 원 아래로 버리면 합계의 1/11 과 몇 원 어긋남. 금액이 클수록 5원까지 봐줌 (세 금액이 정확히 더해질 때만 씀, PC vat_tol 과 같음)
+  const vatTol = t => Math.max(1, Math.min(5, t / 5000));
+  // 가게 이름도 품목도 아닌 줄: '계산서', '테이블: 12', '[테이블] 홀-3', '인원 4명', '재발행 시간 19:28:05' (PC META_LINE 과 같음). 금액이 찍힌 줄은 아님
+  const META_LINE = /^[^가-힣A-Za-z0-9]*(?:(?:(?:가|중간|고객|매출|테이블)?계산서|(?:테이블|좌석)(?:명|번호|no)?[^가-힣A-Za-z0-9]*(?:홀|룸)?[^가-힣A-Za-z0-9]*\d{0,3}(?:번|호)?|(?:인원|손님)수?[^가-힣A-Za-z0-9]*\d{0,3}(?:명|인)?)[^가-힣A-Za-z0-9]*)+$/i;
+  const TIME_LINE = /^[^가-힣A-Za-z0-9]*(?:재발행|(?:재?출력|발행|주문|입장|퇴장|계산)(?:시간|시각)[^가-힣A-Za-z0-9]*\d{1,2}:\d{2})/;
+  const isMeta = l => { const k = strip(l); return !/\d,\d{3}/.test(k) && (META_LINE.test(k) || TIME_LINE.test(k)); };
   // 가까이 찍힌 세 금액이 공급가 + 부가세 = 합계 이고 부가세가 합계의 1/11 → [공급가, 부가세, 합계]. 서로 다른 답이 나오면 null (PC 와 같음)
   // '50,0008'·'55, 0001' 처럼 끝의 '원'을 숫자로 읽은 것도 떼고 봄 (세 금액이 맞아떨어질 때만 쓰므로 안전)
   function vatTriple(lines) {
@@ -105,10 +111,13 @@ const RP = (() => {
       for (const m of l.matchAll(/(?<![\d,.])(\d{1,3}),\s?(\d{3})\d(?!\d)/g)) vals.push([i, parseInt(m[1] + m[2], 10)]);
       for (const m of l.matchAll(/(?<![\d,.\-/:])([1-9]\d{2})(?=\s*원)/g)) vals.push([i, parseInt(m[1], 10)]);
     });
-    const hit = new Map();
-    for (const [i, a] of vals) for (const [j, v] of vals)
-      if (a >= 900 && j >= i && j - i <= 4 && Math.abs(v - (a + v) / 11) <= 1 && vals.some(([k, t]) => t === a + v && k >= i && k <= j + 4)) hit.set(a + '/' + v, [a, v, a + v]);
-    return hit.size === 1 ? [...hit.values()][0] : null;
+    for (const tol of [() => 1, vatTol]) {   // 1원 안에서 맞는 답을 먼저 찾고, 하나도 없을 때만 조금 넓게
+      const hit = new Map();
+      for (const [i, a] of vals) for (const [j, v] of vals)
+        if (a >= 900 && j >= i && j - i <= 4 && Math.abs(v - (a + v) / 11) <= tol(a + v) && vals.some(([k, t]) => t === a + v && k >= i && k <= j + 4)) hit.set(a + '/' + v, [a, v, a + v]);
+      if (hit.size) return hit.size === 1 ? [...hit.values()][0] : null;
+    }
+    return null;
   }
   function numbers(line) {
     const out = [], re = /-?\d{1,3}(?:,\d{3})+(?!\d)|-?\d+/g; let m;
@@ -123,13 +132,14 @@ const RP = (() => {
 
   const DATE_RE = /(20\d{2}|\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/;
   const DATE8_RE = /(?<!\d)(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/;
+  const MDY_RE = /(?<!\d)(0?[1-9]|1[0-2])\s*\/\s*(0?[1-9]|[12]\d|3[01])\s*\/\s*(20\d{2})/;   // 월/일/연도 (코스트코 12/30/2026). 빗금과 4자리 연도일 때만 (PC와 같음)
   const TIME_RE = /(?<!\d)([01]?\d|2[0-3])\s*:\s*([0-5]\d)/;
   const BIZ_RE = /(?<!\d)(\d{3})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{5})(?!\d)/;
   const TOTAL_KEYS = [['수납금액', 10], ['납부할금액', 10], ['납부하실금액', 10], ['본인부담금', 9], ['납부한금액', 9], ['주유금액', 9], ['징수금액', 9],
     ['총요금', 9], ['당월요금합계', 9], ['결제금액', 10], ['받을금액', 10], ['결제대상금액', 10], ['결제할금액', 10], ['총결제금액', 10], ['판매금액', 9], ['결제액', 9], ['실결제', 9], ['카드결제', 8], ['바로결제', 8], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
     ['총액', 8], ['총합계', 8], ['총구매액', 8], ['판매총액', 7], ['총금액', 8], ['합계', 6], ['total', 6]];
   const NOT_TOTAL = /공단|보험자|진료비총액|총약제비|환자부담총액|이미납부|면세|누적|잔여|가용/;   // 합계처럼 보이지만 실제 낸 돈이 아닌 줄
-  const NON_ITEM = ['합계', '총액', '부가세', '부가가치세', '과세', '면세', '공급가', 'vat', '카드', '승인', '거스름', '받은', '현금', '포인트',
+  const NON_ITEM = ['합계', '소계', '총액', '부가세', '부가가치세', '과세', '면세', '공급가', 'vat', '카드', '승인', '거스름', '받은', '현금', '포인트',
     '사업자', '전화', 'tel', '주소', '대표', '일시', '영수증', '단가', '수량', '금액', '결제', '할부', '가맹', '매출', '신용',
     '잔액', '적립', '번호', 'pos', '계산원', '캐셔', '고객', '감사', '교환', '환불', '상호', '매장', '점포', '봉사료', '물품가액'];
 
@@ -153,10 +163,13 @@ const RP = (() => {
     const cand = lines.filter(l => !(/(?:가능|교환|적립|유효|행사|사용)\s*기간|\d\s*까지/.test(l) || BIZ_RE.test(l) || /사\s*업\s*자|등록번호|전화|tel|\d{2,4}-\d{3,4}-\d{4}/i.test(l)));   // 사업자번호·전화번호를 날짜로 읽지 않게
     const payKw = /거래\s*일시|결제\s*일|승인\s*일시|판매\s*일|매출\s*일|납부\s*일|출차|하차|체크\s*아웃/, lateKw = /체크\s*인|입실|입차|납기|검침|유효|만료|청구\s*년월/;
     const ordered = cand.filter(l => payKw.test(l)).concat(cand.filter(l => !payKw.test(l) && !lateKw.test(l)), cand.filter(l => lateKw.test(l)));   // 거래일시 줄 먼저, 체크인·납기 줄은 나중에
-    for (const four of [true, false]) {   // 4자리 연도 먼저, 없으면 2자리
-      for (const l of ordered) {
-        let m = l.match(DATE_RE), y, mo, d;
-        if (m && (m[1].length === 4) === four) { y = +m[1]; mo = +m[2]; d = +m[3]; if (y < 100) y += 2000; }
+    for (const pass of ['four', 'mdy', 'two']) {   // 4자리 연도 먼저, 다음 월/일/4자리 연도, 없으면 2자리 연도
+      const four = pass === 'four';
+      for (const l0 of ordered) {
+        const l = pass === 'two' ? l0.replace(MDY_RE, ' ') : l0;   // 12/11/2026 을 2012-11-20 으로 읽지 않게
+        let m = l.match(pass === 'mdy' ? MDY_RE : DATE_RE), y, mo, d;
+        if (pass === 'mdy') { if (!m) continue; y = +m[3]; mo = +m[1]; d = +m[2]; }
+        else if (m && (m[1].length === 4) === four) { y = +m[1]; mo = +m[2]; d = +m[3]; if (y < 100) y += 2000; }
         else if (four && (m = l.match(DATE8_RE))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
         else continue;
         if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < year - 15 || y > year + 1) continue;
@@ -235,17 +248,17 @@ const RP = (() => {
     }
     if (!r.store) for (const l of lines.slice(0, 6)) {
       const k = key(l);
-      if (/[가-힣]{2,}/.test(k) && !/[<>≤≥]/.test(k) && lastMoney(l) == null && !/영수증|receipt|사업자|주소|전화|tel|대표|\d{3}-\d{2}/.test(k) && !DATE_RE.test(l)) {
+      if (!isMeta(l) && /[가-힣]{2,}/.test(k) && !/[<>≤≥]/.test(k) && lastMoney(l) == null && !/영수증|receipt|사업자|주소|전화|tel|대표|\d{3}-\d{2}/.test(k) && !DATE_RE.test(l)) {
         r.store = l.replace(/^[*\[\]()#=\-<>\s]+|[*\[\]()#=\-<>\s]+$/g, ''); break;
       }
     }
     // 이름표를 잘못 읽어도 믿을 수 있는 합계: 나란한 줄에 찍힌 세 금액이 공급가 + 부가세 = 합계 이고, 부가세가 합계의 1/11
     const one = lines.map(l => { const ns = numbers(l).filter(n => priceTok(n) && n.value > 0); return ns.length && (ns.length === 1 || (ns.length === 2 && ns[0].value === 1)) ? ns[ns.length - 1].value : null; });
     let tri = null;
-    for (let i = 0; i + 2 < lines.length && !tri; i++) {
+    for (const tol of [() => 1, vatTol, t => Math.min(15, t * 0.002)]) for (let i = 0; i + 2 < lines.length && !tri; i++) {   // 마지막은 품목이 많은 계산서 (바로 이어진 세 줄이 정확히 더해질 때만)
       if (one[i] == null || one[i + 1] == null || one[i] < 900) continue;
       const c = one[i] + one[i + 1];
-      if (Math.abs(one[i + 1] - c / 11) <= 1 && lines.slice(i + 2, i + 5).some((_, j) => one[i + 2 + j] === c)) tri = { i, supply: one[i], vat: one[i + 1], total: c };
+      if (Math.abs(one[i + 1] - c / 11) <= tol(c) && lines.slice(i + 2, i + 5).some((_, j) => one[i + 2 + j] === c)) tri = { i, supply: one[i], vat: one[i + 1], total: c };
     }
     const labeled = {};   // 합계 이름표 줄마다 찍힌 금액 (몇 번 찍혔는지)
     // 현금 받은 돈·거스름돈: 거스름돈이 찍힌 영수증의 '받은 금액'은 손님이 낸 돈이지 합계가 아님 (받은 20,000 - 거스름 2,900 = 합계 17,100) (PC와 같음)
@@ -287,7 +300,7 @@ const RP = (() => {
       if (vt && (r.total == null || r.total < 100 || r.total === vt[0])) [r.supply, r.vat, r.total] = vt;   // 합계를 못 찾았거나 말이 안 되는 값, 또는 공급가를 합계로 고른 경우만
     }
     // 같은 합계가 두 번 이상 찍혔거나 공급가+부가세와 맞음 → 품목 없는 카드 전표도 금액을 믿을 수 있음
-    r.totalSure = r.total != null && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= 1));
+    r.totalSure = r.total != null && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= vatTol(r.total)));
     const maker = lines.some(l => /(상품명|제품명|품명|약품명)\/?(제약|제조)/.test(strip(l)));   // 약국: 품목 이름 줄 다음에 '제약사 단가 수량 금액'
     const SUMMARY = TOTAL_KEYS.map(x => x[0]).concat(['면세', '과세', '부가세', '부가가치세', '공급가', 'vat']);
     let end = lines.findIndex(l => SUMMARY.some(kw => key(l).includes(kw)) && lastMoney(l) != null);
@@ -297,7 +310,7 @@ const RP = (() => {
     const top = lines.findIndex(l => /상품명|품명|품목|메뉴/.test(strip(l)) && /수량|단가|금액/.test(strip(l)));
     for (let i = top >= 0 && end - top > 1 ? top + 1 : 0; i < end;) {
       const l = lines[i], k = key(l);
-      if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
+      if (used.has(i) || isMeta(l) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
       if (/(^|\D)0\d{1,2}(?:-|\)\s*)\d{3,4}-?\d{4}(\D|$)/.test(l) && !/\d,\d{3}/.test(l) || /입차|출차|주차시간/.test(k) || /^\s*\d{2}-\d{2}\s+\d{2}:\d/.test(l)) { i++; continue; }   // 전화번호 줄(02)123-4567 꼴 포함)·주차 시각 줄은 품목 아님
       if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
       if (maker && /^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(l) && i + 1 < end && !/^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(lines[i + 1]) && /\d,\d{3}/.test(lines[i + 1]) && !/\d,\d{3}/.test(l)) {
@@ -336,6 +349,27 @@ const RP = (() => {
       }
       if (amount >= 10 && amount <= 1e8) r.items.push({ name, unit, qty, amount });
     }
+    // 이름이 떨어져 읽혀 빠진 품목 줄: 표 안의 '단가 수량 금액' 줄을 더해 합계와 정확히 맞을 때만 넣는다
+    const got = r.items.reduce((s, x) => s + x.amount, 0);
+    if (top >= 0 && r.items.length && r.total > got) {
+      const have = r.items.map(x => [x.unit, x.qty, x.amount].join()), lost = [];
+      let near = '';
+      for (let i = top + 1; i < end; i++) {
+        const v = numbers(lines[i]).filter(n => !(n.len >= 8 && !n.comma)).map(n => n.value), word = lines[i].replace(/[^가-힣A-Za-z]/g, '');
+        if (word.length > 2) { near = ''; continue; }
+        if (word) near = word;
+        if (v.length !== 3 || v.some(n => n <= 0) || v[1] >= 1000 || v[2] < 100) continue;
+        const h = have.indexOf(v.join());
+        if (h >= 0) { have.splice(h, 1); continue; }
+        lost.push({ name: near || '이름 확인', unit: v[0], qty: v[1], amount: v[2] });
+      }
+      if (lost.length && got + lost.reduce((s, x) => s + x.amount, 0) === r.total) r.items.push(...lost);
+    }
+    // 합계를 못 찾았거나 공급가를 합계로 골랐는데, 공급가 + 부가세 = 품목 합이고 두 금액이 다 찍혀 있으면 품목 합이 낸 돈 (이름표가 '계'·'받으실 돈' 처럼 낯설 때, PC 와 같음)
+    const net = r.items.reduce((a, it) => a + it.amount, 0) - r.discount, base = net - (r.vat || 0), printed = v => lines.some(l => numbers(l).some(n => priceTok(n) && n.value === v));
+    if (r.items.length >= 2 && r.vat > 0 && base >= 900 && Math.abs(r.vat - net / 11) <= Math.max(2, net * 0.002) && (r.total == null || r.total === base) && printed(net) && printed(base)) {
+      r.supply = base; r.total = net; r.totalSure = true;
+    }
     return r;
   }
 
@@ -354,7 +388,7 @@ const RP = (() => {
       c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계', 'supplyOk'] : ['warn', '공급가액 + 부가세 ≠ 합계', 'supplyBad']);
     if (r.vat != null && r.total && !r.taxFree) {
       const e = Math.round(r.total / 11);
-      c.push(Math.abs(e - r.vat) <= 2 ? ['ok', '부가세 = 합계의 1/11', 'vatOk'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`, 'vatBad', [r.vat, e]]);
+      c.push(Math.abs(e - r.vat) <= (r.supply + r.vat === r.total ? Math.max(2, vatTol(r.total)) : 2) ? ['ok', '부가세 = 합계의 1/11', 'vatOk'] : ['warn', `부가세 ${fmt(r.vat)}, 예상 ${fmt(e)}`, 'vatBad', [r.vat, e]]);
     }
     c.push(r.bizNo ? (r.bizOk ? ['ok', `사업자번호 ${r.bizNo} 정상`, 'bizOk', [r.bizNo]] : ['bad', `사업자번호 ${r.bizNo} 체크섬 불일치`, 'bizBad', [r.bizNo]]) : ['warn', '사업자번호 없음', 'noBiz']);
     if (!r.store) c.push(['bad', '가맹점 이름 없음', 'noStore']);   // 상호 없이 '통과'시키지 않음
@@ -414,7 +448,7 @@ const RP = (() => {
     return s;
   }
   function storeScore(text, conf) {
-    if (ADDR_LINE.test(text) && /\d/.test(text)) return [0, cleanStore(text)];   // 주소는 번지 숫자가 있음
+    if (isMeta(text) || (ADDR_LINE.test(text) && /\d/.test(text))) return [0, cleanStore(text)];   // 계산서·테이블 줄. 주소는 번지 숫자가 있음
     const s = cleanStore(text), k = s.replace(/\s/g, '');
     if (k.length < 2 || STORE_STOP.test(k) || STORE_STOP.test(strip(text)) || /사업|번호|번오/.test(k)) return [0, s];
     const han = (k.match(/[가-힣]/g) || []).length, eng = (k.match(/[A-Za-z]/g) || []).length;
@@ -459,7 +493,7 @@ const RP = (() => {
   }
   function chainStore(texts, best) {   // 머리줄에 체인 이름이 있으면 그 이름(+같은 줄의 'OO점')
     for (const t of texts) {
-      if (ADDR_LINE.test(t)) continue;   // 주소 줄의 '101호' 같은 것
+      if (ADDR_LINE.test(t) || isMeta(t)) continue;   // 주소 줄의 '101호' 같은 것, '테이블: 12' (체인 사전에 '테이블'이라는 가게가 있음)
       const part = t.split(/tel|전화|주소|사업자|대표/i)[0], c = chainIn(part);
       if (!c) continue;
       if (knorm(c).length < 0.5 * knorm(part.replace(/[가-힣A-Za-z0-9]{1,10}점(?=\s|$)/, '')).length) continue;   // 줄의 절반 이상이 체인 이름일 때만 (주식회사 솔밭식당 같은 줄의 일부 낱말은 무시)
@@ -469,6 +503,12 @@ const RP = (() => {
     }
     return null;
   }
+  // 위쪽에 '계산서'·'테이블' 줄이 있는 영수증인지. s 를 주면 그런 영수증이면서 s 가 품목 이름인지 (PC bill_item 과 같음)
+  function billItem(r, texts, s) {
+    if (!texts.slice(0, 10).some(isMeta)) return false;
+    if (s == null) return true;
+    const k = knorm(s); return k.length >= 2 && r.items.some(it => knorm(it.name) === k);
+  }
   function pickStore(r, lines, cands, stores) {
     if (r.store_src === 'label' && r.store) return [r.store.replace(/^(.{2,}?)\s+(신협|새마을금고)$/, '$1'), '표기'];   // 영수증 용지 바탕 무늬('신협')가 매장명 줄에 붙어 읽힘
     if (r.store_src === 'tel' && r.store) {   // 처음 보는 가게면 사람 확인을 한 번 거침
@@ -476,7 +516,13 @@ const RP = (() => {
       return kb ? [kb, '사업자번호사전'] : [cleanStore(r.store) || r.store, '전표'];
     }
     const anchor = lines.findIndex(l => HEADER_ANCHOR.test(strip(l.text)));
-    const head = lines.slice(0, Math.max(anchor < 0 ? Math.min(6, lines.length) : anchor, 1));
+    let head = lines.slice(0, Math.max(anchor < 0 ? Math.min(6, lines.length) : anchor, 1));
+    let top8 = lines.slice(0, 8);
+    if (billItem(r, lines.map(l => l.text))) {   // 상호가 안 찍힌 계산서: 품목 줄을 상호로 고르지 않음 (없으면 빈칸으로 두고 확인 요청)
+      const no = t => /\d,\d{3}/.test(t) || billItem(r, lines.map(l => l.text), t);
+      top8 = top8.filter(l => !no(l.text)); head = head.filter(l => !no(l.text)); cands = cands.filter(c => !no(c.text));
+      if (r.store && no(r.store)) r.store = '';
+    }
     const all = cands.concat(head.map((l, i) => ({ text: l.text, conf: l.conf + (i === head.length - 1 && anchor >= 0 ? 0.15 : 0), src: '머리줄' })));   // 사업자·주소 줄 바로 위 가산
     for (let i = 0; i + 1 < head.length; i++)   // 브랜드와 지점이 두 줄 (맘스터치 / 문수로아이파크점)
       if (BRANCH_ONLY.test(strip(head[i + 1].text)) && !STORE_STOP.test(strip(head[i].text)))
@@ -500,7 +546,7 @@ const RP = (() => {
       return [best.s, best.src];
     }
     if (r.bizNo && r.bizOk && stores[r.bizNo]) return [stores[r.bizNo], '사업자번호사전'];
-    { const ch = chainStore(lines.slice(0, 8).map(l => l.text).concat(cands.map(c => c.text)), ''); if (ch) return [ch, '체인사전']; }
+    { const ch = chainStore(top8.map(l => l.text).concat(cands.map(c => c.text)), ''); if (ch) return [ch, '체인사전']; }
     return r.store && storeScore(r.store, 1)[0] >= 3 ? [r.store, '추정'] : ['', ''];
   }
   // 머리 부분(사업자번호/주소 줄 위) 범위: 원본 좌표 y
@@ -521,7 +567,7 @@ const RP = (() => {
     if (!r.date && f.date) r.date = f.date;
     // 상호: 규칙이 이름표·사전 없이 머리줄에서 짐작만 했는데 문맥 모델이 확신하는 다른 줄이 있으면 그 줄 (둘 다 사람 확인을 거침)
     const guess = !r.store || /^(머리줄|추정)/.test(r.store_src || '');
-    if (guess && f.store && f.store_p >= (r.store ? 0.95 : 0.5) && sim(f.store, r.store || '') < 0.5 && storeScore(f.store, 1)[0] >= 3) {
+    if (guess && f.store && !billItem(r, lines, f.store) && f.store_p >= (r.store ? 0.95 : 0.5) && sim(f.store, r.store || '') < 0.5 && storeScore(f.store, 1)[0] >= 3) {
       r.store_rule = r.store; r.store = cleanStore(f.store); r.store_src = '문맥';
     }
     return r;
@@ -746,7 +792,7 @@ const RP = (() => {
       const l = lines[i]; if (ADDR_LINE.test(l) || BAD_STORE.test(l) || /\d{2,4}-\d{3,4}-\d{4}/.test(l) || /외\s*\d+\s*명|대\s*표/.test(l)) continue;   // 대표자 이름 줄('홍길동 외 1명')은 건너뜀
       const [sc, sv] = storeScore(l.split('/')[0], 1); if (sc >= 3) { add(sv, 5, '사업자줄위'); break; }
     }
-    if (anchor >= 0) {   // 사업자번호와 같은 줄 앞부분: '병영점 기아오토큐 박정환 620-12-66833' → 대표자 이름 빼고, 지점이 앞이면 뒤로
+    if (anchor >= 0) {   // 사업자번호와 같은 줄 앞부분: '병영점 기아오토큐 홍길동 000-00-00000' → 대표자 이름 빼고, 지점이 앞이면 뒤로
       let p = lines[anchor].split(/(?<!\d)\d{3}\s*-\s*\d{2}\s*-\s*\d{5}|사\s*업\s*자|대\s*표|tel|전화/i)[0].replace(/[^가-힣A-Za-z0-9()&\s]/g, ' ').trim();
       let tk = p.split(/\s+/).filter(Boolean);
       if (tk.length >= 2 && /^[가-힣]{2,3}$/.test(tk[tk.length - 1]) && !STORE_SUFFIX.test(tk[tk.length - 1]) && !(KCH && KCH.has(knorm(tk[tk.length - 1])))) tk.pop();   // 끝의 사람 이름
