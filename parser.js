@@ -126,7 +126,7 @@ const RP = (() => {
   const TIME_RE = /(?<!\d)([01]?\d|2[0-3])\s*:\s*([0-5]\d)/;
   const BIZ_RE = /(?<!\d)(\d{3})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{5})(?!\d)/;
   const TOTAL_KEYS = [['수납금액', 10], ['납부할금액', 10], ['납부하실금액', 10], ['본인부담금', 9], ['납부한금액', 9], ['주유금액', 9], ['징수금액', 9],
-    ['총요금', 9], ['당월요금합계', 9], ['결제금액', 10], ['받을금액', 10], ['결제대상금액', 10], ['결제할금액', 10], ['총결제금액', 10], ['판매금액', 9], ['결제액', 9], ['실결제', 9], ['카드결제', 8], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
+    ['총요금', 9], ['당월요금합계', 9], ['결제금액', 10], ['받을금액', 10], ['결제대상금액', 10], ['결제할금액', 10], ['총결제금액', 10], ['판매금액', 9], ['결제액', 9], ['실결제', 9], ['카드결제', 8], ['바로결제', 8], ['승인금액', 9], ['청구금액', 9], ['합계금액', 9], ['총결제', 9],
     ['총액', 8], ['총합계', 8], ['총구매액', 8], ['판매총액', 7], ['총금액', 8], ['합계', 6], ['total', 6]];
   const NOT_TOTAL = /공단|보험자|진료비총액|총약제비|환자부담총액|이미납부|면세|누적|잔여|가용/;   // 합계처럼 보이지만 실제 낸 돈이 아닌 줄
   const NON_ITEM = ['합계', '총액', '부가세', '부가가치세', '과세', '면세', '공급가', 'vat', '카드', '승인', '거스름', '받은', '현금', '포인트',
@@ -168,6 +168,12 @@ const RP = (() => {
       const m = l.match(/(?<!\d)(\d{2})\/(\d{2})\/?(\d{2})\s?(\d{2}):(\d{2})(?::\d{2})?/); if (!m) continue;
       const y = 2000 + +m[1], mo = +m[2], d = +m[3];
       if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= year - 15 && y <= year + 1 && +m[4] < 24) return { date: `${y}-${pad(mo)}-${pad(d)}`, time: `${m[4]}:${m[5]}` };
+    }
+    // 배달 주문서: '12-29 19:23 배달(쿠팡)' 처럼 줄 맨 앞에 연도 없이 월-일 시각만 찍힘 → 올해 (앞날이면 작년)
+    if (lines.some(l => /배달|쿠팡이츠|배달의민족|요기요/.test(l))) for (const l of cand) {
+      const m = l.match(/^\s*(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\s+([01]\d|2[0-3]):(\d{1,2})(?!\d)/); if (!m) continue;
+      const now = new Date(), y = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}` < `${m[1]}-${m[2]}` ? year - 1 : year;
+      return { date: `${y}-${m[1]}-${m[2]}`, time: m[4].length === 2 && +m[4] < 60 ? `${m[3]}:${m[4]}` : '' };
     }
     return { date: '', time: '' };
   }
@@ -292,7 +298,7 @@ const RP = (() => {
     for (let i = top >= 0 && end - top > 1 ? top + 1 : 0; i < end;) {
       const l = lines[i], k = key(l);
       if (used.has(i) || NON_ITEM.some(w => k.includes(w)) || DATE_RE.test(l) || BIZ_RE.test(l) || !hasLetters(l)) { i++; continue; }
-      if (/(^|\D)0\d{1,2}(?:-|\)\s*)\d{3,4}-?\d{4}(\D|$)/.test(l) && !/\d,\d{3}/.test(l) || /입차|출차|주차시간/.test(k)) { i++; continue; }   // 전화번호 줄(02)123-4567 꼴 포함)·주차 시각 줄은 품목 아님
+      if (/(^|\D)0\d{1,2}(?:-|\)\s*)\d{3,4}-?\d{4}(\D|$)/.test(l) && !/\d,\d{3}/.test(l) || /입차|출차|주차시간/.test(k) || /^\s*\d{2}-\d{2}\s+\d{2}:\d/.test(l)) { i++; continue; }   // 전화번호 줄(02)123-4567 꼴 포함)·주차 시각 줄은 품목 아님
       if (/[가-힣](시|도|구|군|읍|면|동|로|길)\s+\S*[가-힣](로|길|번길)\s*\d+(-\d+)?\s*$|[가-힣](로|길)\s*\d+(-\d+)?(번지)?\s*$/.test(l) && !/,\d{3}/.test(l)) { i++; continue; }   // 주소 줄 (테헤란로 123)
       if (maker && /^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(l) && i + 1 < end && !/^\s*\d{1,3}[\s.)]*[가-힣A-Za-z]/.test(lines[i + 1]) && /\d,\d{3}/.test(lines[i + 1]) && !/\d,\d{3}/.test(l)) {
         makerName = l; i++; continue;
@@ -704,7 +710,7 @@ const RP = (() => {
     return '';
   }
   const DOMAINS = { megamart: '메가마트', emart: '이마트', emart24: '이마트24', homeplus: '홈플러스', lottemart: '롯데마트', costco: '코스트코', starbucks: '스타벅스', istarbucks: '스타벅스',
-    oliveyoung: '올리브영', daiso: '다이소', daisomall: '다이소', ediya: '이디야커피', gs25: 'GS25', cu: 'CU', lottesuper: '롯데슈퍼', gsretail: 'GS더프레시', nobrand: '노브랜드', traders: '트레이더스',
+    oliveyoung: '올리브영', daiso: '다이소', daisomall: '다이소', ediya: '이디야커피', gs25: 'GS25', cu: 'CU', lottesuper: '롯데슈퍼', gsretail: 'GS THE FRESH', nobrand: '노브랜드', traders: '트레이더스',
     hanaromart: '하나로마트', nhhanaro: '하나로마트', lotteshopping: '롯데백화점', ehyundai: '현대백화점', shinsegae: '신세계백화점', paris: '파리바게뜨', paris_baguette: '파리바게뜨', twosome: '투썸플레이스',
     megacoffee: '메가MGC커피', mega_mgc: '메가MGC커피', paikdabang: '빽다방', mcdonalds: '맥도날드', burgerking: '버거킹', lotteria: '롯데리아', momstouch: '맘스터치', kyochon: '교촌치킨', bbq: 'BBQ', bhc: 'bhc', ikea: '이케아', abcmart: 'ABC마트' };
   const SURE = 0.93;   // 글자 확신이 이보다 높은 줄은 '비슷한 체인 이름'으로 바꾸지 않음 (처음 보는 가게 '하람치킨'이 '하림치킨'이 되지 않게)
@@ -752,9 +758,11 @@ const RP = (() => {
     }
     { const l0 = lines[0] || ''; if (!BAD_STORE.test(l0) && !ADDR_LINE.test(l0) && !/외\s*\d+\s*명/.test(l0)) { const [sc, sv] = storeScore(l0, 1); if (sc >= 3) add(sv, 4, '첫줄'); } }   // 맨 윗줄 = 상호 자리
     for (const l of texts) {   // 영수증에 찍힌 누리집 주소 → 상호 (www.megamart.com → 메가마트)
-      const m = l.toLowerCase().replace(/\s/g, '').match(/(?:www\.|https?:\/\/)?([a-z0-9-]{2,20})\.(?:co\.kr|com|kr|net)\b/);
+      let m = l.toLowerCase().replace(/\s/g, '').match(/(?:www\.|https?:\/\/)?([a-z0-9-]{2,20})\.(?:co\.kr|com|kr|net)\b/);
+      const w = m ? null : l.toLowerCase().replace(/\s/g, '').match(/^www[.,]?([a-z0-9-]{4,20}?)[.,]?(?:cokr|co\.kr|com)(?![a-z0-9])/);   // 점이 빠지고 읽힌 주소: wwwgsretailcom
+      if (w && DOMAINS[w[1]]) m = w;
       if (m && DOMAINS[m[1]]) {   // 머리 줄의 지점 이름을 붙임 ('울산 KTX점 T:1522-3232' → 스타벅스 울산KTX점)
-        let br = head.map(l => (l.split(/\s*(?:t\s*[:.]|tel|전화|\d{2,4}-\d{3,4})/i)[0].match(/^([가-힣A-Za-z0-9\s]{2,14}점)$/) || [])[1]).find(Boolean);
+        let br = head.map(l => (l.replace(/\s*\(신\)\s*$/, '').split(/\s*(?:t\s*[:.]|tel|전화|\d{2,4}-\d{3,4})/i)[0].match(/^([가-힣A-Za-z0-9\s]{2,14}점)$/) || [])[1]).find(Boolean);
         if (!br) {   // 읽는 순서가 뒤바뀌어 '점'만 따로 떨어진 경우: '점 T:1522-3232' / '울산간절곶DT' → 울산간절곶DT점
           const k = head.findIndex(l => /^\s*점(?:\s*(?:t\s*[:.]|tel|전화)|\s*$)/i.test(l));
           const nb = k < 0 ? null : [head[k + 1], head[k - 1]].find(x => x && /^[가-힣A-Za-z0-9]{3,12}$/.test(x.replace(/\s+/g, '')) && /[가-힣]{2}/.test(x) && !/점$/.test(x.trim()));
