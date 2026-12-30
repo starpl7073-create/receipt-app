@@ -100,7 +100,17 @@ const RP = (() => {
   // 가게 이름도 품목도 아닌 줄: '계산서', '테이블: 12', '[테이블] 홀-3', '인원 4명', '재발행 시간 19:28:05' (PC META_LINE 과 같음). 금액이 찍힌 줄은 아님
   const META_LINE = /^[^가-힣A-Za-z0-9]*(?:(?:(?:가|중간|고객|매출|테이블)?계산서|(?:테이블|좌석)(?:명|번호|no)?[^가-힣A-Za-z0-9]*(?:홀|룸)?[^가-힣A-Za-z0-9]*\d{0,3}(?:번|호)?|(?:인원|손님)수?[^가-힣A-Za-z0-9]*\d{0,3}(?:명|인)?)[^가-힣A-Za-z0-9]*)+$/i;
   const TIME_LINE = /^[^가-힣A-Za-z0-9]*(?:재발행|(?:재?출력|발행|주문|입장|퇴장|계산)(?:시간|시각)[^가-힣A-Za-z0-9]*\d{1,2}:\d{2})/;
-  const isMeta = l => { const k = strip(l); return !/\d,\d{3}/.test(k) && (META_LINE.test(k) || TIME_LINE.test(k)); };
+  const isMeta = l => { const k = strip(l); return !/\d,\d{3}/.test(k) && (META_LINE.test(k) || TIME_LINE.test(k) || /^(?:상품명?|품명|품목|메뉴명?)(?:규격|단위|단가|수량)+금액$/.test(k) || /^주문번.?[^가-힣A-Za-z0-9]*\d{0,14}$/.test(k) || /^[^가-힣A-Za-z0-9]*[가-힣]{2,6}[^가-힣A-Za-z0-9]*20\d\d[-.\/]\d\d[-.\/]\d\d\(?.{0,2}?\d{1,2}:\d{2}(?::\d{2})?$/.test(k)); };
+  // 식당 계산서에서 합계 줄이 흐려 못 읽고 공급가와 부가세만 읽혔을 때: 아래쪽에 나란히 찍힌 두 금액 b ≈ (a+b)/11 이고 a 를 합계로 골랐으면 a+b. 합계가 직접 보인 것이 아니라서 '확인 필요'로 남긴다
+  function billGuess(lines, total) {
+    if (!lines.slice(0, 10).some(isMeta)) return null;
+    const one = lines.map(l => { const m = [...l.matchAll(/(?<![\d,.])(\d{1,3}(?:,\d{3})+)(?![\d,])/g)]; return m.length === 1 && !DATE_RE.test(l) && !/할인|에누리|쿠폰|거스름|받은|합계|포인트/.test(strip(l)) ? parseInt(m[0][1].replace(/,/g, ''), 10) : null; });
+    for (let i = Math.max(0, lines.length - 8); i + 1 < lines.length; i++) {
+      const a = one[i], b = one[i + 1];
+      if (a >= 5000 && b && (total == null || total === a) && Math.abs(b - (a + b) / 11) <= vatTol(a + b) && !one.some(v => v > a)) return [a, b, a + b];
+    }
+    return null;
+  }
   // 가까이 찍힌 세 금액이 공급가 + 부가세 = 합계 이고 부가세가 합계의 1/11 → [공급가, 부가세, 합계]. 서로 다른 답이 나오면 null (PC 와 같음)
   // '50,0008'·'55, 0001' 처럼 끝의 '원'을 숫자로 읽은 것도 떼고 봄 (세 금액이 맞아떨어질 때만 쓰므로 안전)
   function vatTriple(lines) {
@@ -111,10 +121,10 @@ const RP = (() => {
       for (const m of l.matchAll(/(?<![\d,.])(\d{1,3}),\s?(\d{3})\d(?!\d)/g)) vals.push([i, parseInt(m[1] + m[2], 10)]);
       for (const m of l.matchAll(/(?<![\d,.\-/:])([1-9]\d{2})(?=\s*원)/g)) vals.push([i, parseInt(m[1], 10)]);
     });
-    for (const tol of [() => 1, vatTol]) {   // 1원 안에서 맞는 답을 먼저 찾고, 하나도 없을 때만 조금 넓게
+    for (const [tol, up] of [[() => 1, 0], [vatTol, 0], [vatTol, 3]]) {   // 1원 안에서 맞는 답을 먼저 찾고, 하나도 없을 때만 조금 넓게. 마지막은 합계가 공급가보다 먼저 찍힌 계산서
       const hit = new Map();
       for (const [i, a] of vals) for (const [j, v] of vals)
-        if (a >= 900 && j >= i && j - i <= 4 && Math.abs(v - (a + v) / 11) <= tol(a + v) && vals.some(([k, t]) => t === a + v && k >= i && k <= j + 4)) hit.set(a + '/' + v, [a, v, a + v]);
+        if (a >= 900 && j >= i && j - i <= 4 && Math.abs(v - (a + v) / 11) <= tol(a + v) && vals.some(([k, t]) => t === a + v && k >= i - up && k <= j + 4)) hit.set(a + '/' + v, [a, v, a + v]);
       if (hit.size) return hit.size === 1 ? [...hit.values()][0] : null;
     }
     return null;
@@ -298,9 +308,10 @@ const RP = (() => {
     if (!tri || r.total !== tri.total) {
       const vt = tri ? [tri.supply, tri.vat, tri.total] : vatTriple(lines);
       if (vt && (r.total == null || r.total < 100 || r.total === vt[0])) [r.supply, r.vat, r.total] = vt;   // 합계를 못 찾았거나 말이 안 되는 값, 또는 공급가를 합계로 고른 경우만
+      else if (!vt && !tri && !labeled[r.total]) { const g = billGuess(lines, r.total); if (g) { [r.supply, r.vat, r.total] = g; r.totalGuess = true; } }
     }
     // 같은 합계가 두 번 이상 찍혔거나 공급가+부가세와 맞음 → 품목 없는 카드 전표도 금액을 믿을 수 있음
-    r.totalSure = r.total != null && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= vatTol(r.total)));
+    r.totalSure = r.total != null && !r.totalGuess && ((labeled[r.total] || 0) >= 2 || (r.supply > 0 && r.vat > 0 && r.supply + r.vat === r.total && Math.abs(r.vat - r.total / 11) <= vatTol(r.total)));
     const maker = lines.some(l => /(상품명|제품명|품명|약품명)\/?(제약|제조)/.test(strip(l)));   // 약국: 품목 이름 줄 다음에 '제약사 단가 수량 금액'
     const SUMMARY = TOTAL_KEYS.map(x => x[0]).concat(['면세', '과세', '부가세', '부가가치세', '공급가', 'vat']);
     let end = lines.findIndex(l => SUMMARY.some(kw => key(l).includes(kw)) && lastMoney(l) != null);
@@ -384,6 +395,7 @@ const RP = (() => {
       c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`, 'sumOk', [net, r.total]] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`, 'sumBad', [net, r.total]]);
     }
     for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`, 'unitBad', [it.name]]);
+    if (r.totalGuess && r.total === r.supply + r.vat) c.push(['bad', '합계 줄을 못 읽어 공급가와 부가세를 더함', 'noTotal']);   // 추정한 합계는 꼭 사람 확인을 거침
     if (r.supply != null && r.vat != null && r.total != null)
       c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계', 'supplyOk'] : ['warn', '공급가액 + 부가세 ≠ 합계', 'supplyBad']);
     if (r.vat != null && r.total && !r.taxFree) {
