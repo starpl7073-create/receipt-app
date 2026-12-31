@@ -45,7 +45,7 @@ const EN_STORE_RULES = [
   ['카페·간식', /cafe|café|coffee|starbucks|bakery|dessert|tea\b|donut|ice cream|panader[ií]a|カフェ|珈琲|コーヒー|咖啡/i],
   ['식비', /restaurant|restaurante|grill|kitchen|bistro|diner|eatery|bbq|burger|pizza|jollibee|mcdonald|kfc|chowking|noodle|ramen|sushi|taquer[ií]a|comedor|curry|gastro|pizzeria|ラーメン|拉麺|拉麵|食堂|寿司|鮨|餐厅|饭店|料理|麺|饺子|餃子|カレー|喰処|食事処|焼肉|居酒屋|酒場|和牛|ピッツァ|蓬莱|勝牛|魚萬|くまげら|kumagera/i],
   ['쇼핑', /abc-?mart|tax\s*free|duty\s*free|免税|galleria|hilfiger|calvin\s*klein|samantha|dress for less|\bross\b|apparel|clothing|fashion|shoes|trading\s*post/i],   // 장보기(mart·market)보다 먼저
-  ['장보기', /supermarket|grocery|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|\bco-?op\b|ドン\s*[・.]?\s*キホーテ|don\s*quijote|スーパー|超市/i],
+  ['장보기', /supermarket|grocery|food\s*products|mart\b|market|7-?eleven|family\s?mart|lawson|ministop|seven|walmart|costco|oxxo|soriana|chedraui|supermercado|\bco-?op\b|ドン\s*[・.]?\s*キホーテ|don\s*quijote|スーパー|超市/i],
   ['교통·차량', /rent\s*a\s*car|car\s*rental|hertz|avis\b|nexco|高速|宇佐美|air\s*(?:lines?|sales)|jinair|航空|taxi|grab|uber|airline|petron|shell|caltex|gas station|parking|toll|railway|pemex|gasolinera|eneos|レンタカー|駐車|加油站/i],
   ['문화·여가', /billett|ticket|游览|lift|リフト|hotel|resort|inn\b|hostel|museum|tour|cinema|theater|spa|massage|ホテル|酒店/i],
   ['쇼핑', /gift\s*shop|売店|sports|スポーツ|mall|department|outlet|uniqlo|h&m|zara|duty free|boutique|免税|百貨店|ショップ|商场/i],
@@ -85,12 +85,14 @@ function recall(r, mem) {
   }
   return '';
 }
+const perTen = it => it.unit >= 50 && it.unit <= 500 && it.qty >= 50 && it.qty <= 3000 && Math.abs(it.unit * it.qty / 10 - it.amount) < 10;   // 10ml당 단가 × ml (parser.js 와 같음)
 // learned: { 'store:사업자번호': 카테고리, 'item:품목키': 카테고리 }, mem: shopMemory() 결과
 function classify(r, learned = {}, mem = {}) {
   const biz = (r.bizNo || '').replace(/\D/g, '');
   let [sCat, sWhy] = biz.length === 10 && learned['store:' + biz] ? [learned['store:' + biz], '배운 가게'] : storeCategory(r.store, r.industry_cat);
   if (!sCat && r.dine_in) [sCat, sWhy] = ['식비', '테이블·봉사료'];
   if (!sCat && (r.items || []).some(it => /공기밥|^밥$/.test((it.name || '').replace(/\s/g, '')))) [sCat, sWhy] = ['식비', '공기밥'];   // 공기밥을 판 집은 식당: 술·안주도 식비   // 상호로 모르는 해외 식당: 테이블 번호·봉사료가 찍힌 영수증
+  if (!sCat && (r.items || []).filter(perTen).length >= 2) [sCat, sWhy] = ['식비', '따라 마시는 맥주'];
   const totals = {};
   for (const it of r.items || []) {
     let c = CATEGORIES.includes(it.category) ? it.category : (learned['item:' + itemKey(it.name)] || byRules(it.name, ITEM_RULES));

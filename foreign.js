@@ -36,7 +36,7 @@ const fixOcr = l => l.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCo
   .replace(/(円)\s*[（(]税込[）)]\s*$/, '$1').replace(/^(\s*)R[LUI]{1,3}SUTSU\s*RESORT/i, '$1RUSUTSU RESORT')
   .replace(/^(\s*)(?:[盖蓋曾會]\s*十|計\s*十?)\s*(?=[¥\d])/, '$1合計 ');   // 合 이 빠지거나 틀린 합계 줄: 計十 ¥1,968 / 計 ¥539 / 盖十 ¥7,067   // Tota 1, 合 言十·合十 (計가 쪼개짐)
 const NOT_ITEM = new RegExp('mwst|\\bust\\b|netto|brutto|\\bbar\\b|gegeben|r[üu]ckgeld|zur[üu]ck|kartenzahlung|ec-?karte|girocard|danke|\\bkasse\\b|beleg|steuer|summe|gesamt|zu zahlen|betrag|tva|espèces|rendu|merci|payment|deliver|sold to|points?\\b|reward|loyalty|signature|g-?cash|maya|paymaya|total|subtotal|sub-total|cash|change|tender|vat|tax|amount|balance|due|discount|tip|gratuity|service charge|\\bcwt\\b|' +
-  'number of items|items?:|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
+  'number of items|items?:|\\bitem\\s*\\(s\\)|qty|visa|master|card|debit|credit|approval|auth|ref|invoice|receipt|thank|cashier|' +
   'tel|phone|tin|date|time|pos|trans|exempt|zero rated|vatable|sales|or no|sn:|pn:|min:|efectivo|cambio|iva|propina|tarjeta|gracias|' +
   '合\\s*計|小\\s*計|税|お釣|お預|現金|現計|対象|点数|伝票|担当|登録|領収|釣銭|クレジット|預り|お\\s*釣|お\\s*預|現\\s*計|找零|现金|小计', 'i');
 const NUM = '-?\\d{1,3}(?:[,\\s]\\d{3})*(?:\\.\\d{1,2})?|-?\\d+(?:\\.\\d{1,2})?';
@@ -199,6 +199,9 @@ function store(lines) {   // 대문자 상호가 두 줄이면 이어 붙임 (TH
   const sp = special(lines);
   if (sp) return sp;
   let s = store1(lines);
+  { const o = lines.slice(0, 8).map(l => /operated\s*by\s*:?\s*(.+)$/i.exec(l)).find(Boolean), k = o && nrm(o[1]).replace(/,/g, '');   // 운영 회사 이름이 상호 줄에도 그대로 찍혀 있으면 그 줄이 상호 (위의 로고 조각 'REATIVE' 대신)
+    const hit = k && k.length >= 5 && lines.slice(0, 6).find(l => !/operated\s*by/i.test(l) && nrm(l).replace(/,/g, '') === k);
+    if (hit) s = hit.trim(); }
   const c = chain(lines);
   HIT = '';
   if (c && !(s && nrm(s).startsWith(nrm(c)))) { HIT = 'chain:' + c; return c; }

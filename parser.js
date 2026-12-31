@@ -385,6 +385,7 @@ const RP = (() => {
   }
 
   const fmt = n => n == null || isNaN(n) ? '–' : Number(n).toLocaleString('ko-KR');
+  const perTen = it => it.unit >= 50 && it.unit <= 500 && it.qty >= 50 && it.qty <= 3000 && Math.abs(it.unit * it.qty / 10 - it.amount) < 10;   // 직접 따라 마시는 맥주: 10ml당 단가 × ml (160 292 4,670), categories.js 와 같음
   function validate(r) {
     const c = [], s = r.items.reduce((a, it) => a + (+it.amount || 0), 0);
     if (r.total == null) c.push(['bad', '합계 금액을 찾지 못함', 'noTotal']);
@@ -394,7 +395,7 @@ const RP = (() => {
       const net = s - (+r.discount || 0);
       c.push(net === r.total ? ['ok', `품목 합계 ${fmt(net)} = 합계 ${fmt(r.total)}`, 'sumOk', [net, r.total]] : ['bad', `품목 합계 ${fmt(net)} ≠ 합계 ${fmt(r.total)}`, 'sumBad', [net, r.total]]);
     }
-    for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`, 'unitBad', [it.name]]);
+    for (const it of r.items) if (it.unit && it.qty && it.unit * it.qty !== it.amount && !perTen(it)) c.push(['warn', `'${it.name}' 단가×수량 ≠ 금액`, 'unitBad', [it.name]]);
     if (r.totalGuess && r.total === r.supply + r.vat) c.push(['bad', '합계 줄을 못 읽어 공급가와 부가세를 더함', 'noTotal']);   // 추정한 합계는 꼭 사람 확인을 거침
     if (r.supply != null && r.vat != null && r.total != null)
       c.push(r.supply + r.vat === r.total ? ['ok', '공급가액 + 부가세 = 합계', 'supplyOk'] : ['warn', '공급가액 + 부가세 ≠ 합계', 'supplyBad']);
@@ -497,10 +498,11 @@ const RP = (() => {
   let KCH = null;
   const knorm = s => String(s || '').replace(/[\s()（）\[\]·.,&'\-]/g, '').toLowerCase();
   function setChains(arr) { KCH = new Map(); for (const d of arr) KCH.set(knorm(d), d); }
+  const cutLatin = (d, text) => /^[a-z0-9]+$/.test(knorm(d)) && !new RegExp('(?<![A-Za-z])' + [...knorm(d)].join('[\\s().,&\'\\-]*') + '(?![A-Za-z])', 'i').test(text);   // 영문 체인 이름이 다른 영문 낱말의 일부 (COSTCO 속 STCO)
   function chainIn(text) {   // 줄 안에서 가장 긴 체인 이름
     if (!KCH) return null;
     const n = knorm(text);
-    for (let len = Math.min(n.length, 20); len >= 3; len--) for (let i = 0; i + len <= n.length; i++) { const d = KCH.get(n.substr(i, len)); if (d) return d; }
+    for (let len = Math.min(n.length, 20); len >= 3; len--) for (let i = 0; i + len <= n.length; i++) { const d = KCH.get(n.substr(i, len)); if (d && !cutLatin(d, text)) return d; }
     return null;
   }
   function chainStore(texts, best) {   // 머리줄에 체인 이름이 있으면 그 이름(+같은 줄의 'OO점')
