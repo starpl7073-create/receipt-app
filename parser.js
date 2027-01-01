@@ -351,10 +351,12 @@ const RP = (() => {
         const [a, b, c] = v.slice(-3);
         if (b > 0 && b < 1000 && a * b === c) { unit = a; qty = b; amount = c; }
         else if (a > 0 && a < 1000 && a * b === c) { unit = b; qty = a; amount = c; }
+        else if (a < 10 && b > 0 && b < 100 && c >= 100 && c % b === 0 && /[가-힣A-Za-z]/.test(l[toks[toks.length - 3].index - 1] || '')) { qty = b; amount = c; unit = c / b; }   // 이름 끝에 붙은 숫자는 단가가 아님 (호밀샌드2 1 3,700)
         else { unit = a; qty = b < 1000 ? b : 1; amount = c; }
       } else if (v.length === 2) {
         const [a, b] = v;
-        if (a > 0 && a < 1000 && b >= 100) { qty = a; amount = b; unit = Math.round(b / a); }
+        if (a === 7 && b >= 100 && b % 7) { unit = amount = b; }   // 수량 1을 7로 읽음: 7로 나눠지지 않는 금액
+        else if (a > 0 && a < 1000 && b >= 100) { qty = a; amount = b; unit = Math.round(b / a); }
         else if (b > 0 && b < 1000 && a >= 100) { unit = a; qty = b; amount = a * b; }
         else { unit = a; amount = b; }
       }
